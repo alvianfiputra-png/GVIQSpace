@@ -85,7 +85,7 @@ fun WaveBackground(
         drawRect(Brush.verticalGradient(listOf(NavyDeep, Color(0xFF0B1F3F), NavyDeep)))
         drawRect(
             Brush.radialGradient(
-                colors = listOf(color.copy(alpha = 0.22f), Color.Transparent),
+                colors = listOf(color.copy(alpha = 0.30f), Color.Transparent),
                 center = Offset(w * 0.5f, h * 0.42f),
                 radius = w * 0.55f,
             )

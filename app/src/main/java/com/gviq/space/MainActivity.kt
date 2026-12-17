@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.gviq.space.audio.rememberSoundFx
 import com.gviq.space.ui.home.HomeScreen
 import com.gviq.space.ui.home.HomeViewModel
 import com.gviq.space.ui.splash.SplashScreen
@@ -42,6 +43,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppRoot(vm: HomeViewModel = viewModel()) {
     val state by vm.uiState.collectAsStateWithLifecycle()
+    val stats by vm.stats.collectAsStateWithLifecycle()
+    // Dibuat sejak awal agar semua suara sudah termuat saat animasi loading selesai
+    val sfx = rememberSoundFx()
 
     var minSplashDone by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -57,7 +61,7 @@ private fun AppRoot(vm: HomeViewModel = viewModel()) {
             animationSpec = tween(500),
             label = "root",
         ) { showSplash ->
-            if (showSplash) SplashScreen() else HomeScreen(state = state)
+            if (showSplash) SplashScreen() else HomeScreen(state = state, stats = stats, sfx = sfx)
         }
     }
 }

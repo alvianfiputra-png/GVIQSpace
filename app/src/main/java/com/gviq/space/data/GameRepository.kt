@@ -60,24 +60,76 @@ class GameRepository(private val context: Context) {
     }
 
     private fun toGameApp(pm: PackageManager, info: ApplicationInfo): GameApp {
-        val icon = info.loadIcon(pm).toBitmap(ICON_PX, ICON_PX)
+        val drawable = info.loadIcon(pm)
+        val icon = drawable.toBitmap(ICON_PX, ICON_PX)
+        val large = drawable.toBitmap(BACKDROP_SRC, BACKDROP_SRC)
         return GameApp(
             packageName = info.packageName,
             label = info.loadLabel(pm).toString(),
             genre = KnownGames.genres[info.packageName] ?: "Lainnya",
             accent = extractAccent(icon),
             icon = icon.asImageBitmap(),
-            backdrop = makeBackdrop(icon).asImageBitmap(),
+            backdrop = makeBackdrop(large).asImageBitmap(),
         )
     }
 
-    /** Potong bagian tengah logo (zoom), lalu kecilkan. Saat dibentangkan jadi halus seperti blur,
-     *  tanpa efek blur yang mahal. Ukurannya hanya ±2 KB per game. */
+    /**
+     * Latar kartu: potong bagian tengah logo (zoom), lalu blur lembut (Gaussian-like,
+     * 3x box blur) pada resolusi cukup tinggi, jadi tidak pecah/kotak-kotak.
+     */
     private fun makeBackdrop(src: Bitmap): Bitmap {
-        val margin = (src.width * 0.30f).toInt()
+        val margin = (src.width * ZOOM_MARGIN).toInt()
         val side = src.width - margin * 2
         val zoomed = Bitmap.createBitmap(src, margin, margin, side, side)
-        return Bitmap.createScaledBitmap(zoomed, 24, 24, true)
+        val work = Bitmap.createScaledBitmap(zoomed, BACKDROP_PX, BACKDROP_PX, true)
+        return boxBlur(work, BLUR_RADIUS)
+    }
+
+    private fun boxBlur(src: Bitmap, radius: Int, passes: Int = 3): Bitmap {
+        val w = src.width
+        val h = src.height
+        val a = IntArray(w * h)
+        val b = IntArray(w * h)
+        src.getPixels(a, 0, w, 0, 0, w, h)
+        repeat(passes) {
+            blurPass(a, b, w, h, radius, horizontal = true)
+            blurPass(b, a, w, h, radius, horizontal = false)
+        }
+        return Bitmap.createBitmap(a, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun blurPass(
+        src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean,
+    ) {
+        val lines = if (horizontal) h else w
+        val len = if (horizontal) w else h
+        val step = if (horizontal) 1 else w
+        val div = 2 * r + 1
+
+        for (line in 0 until lines) {
+            val base = if (horizontal) line * w else line
+            var sa = 0
+            var sr = 0
+            var sg = 0
+            var sb = 0
+            for (i in -r..r) {
+                val c = src[base + i.coerceIn(0, len - 1) * step]
+                sa += c ushr 24
+                sr += (c shr 16) and 0xFF
+                sg += (c shr 8) and 0xFF
+                sb += c and 0xFF
+            }
+            for (i in 0 until len) {
+                dst[base + i * step] =
+                    ((sa / div) shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
+                val add = src[base + (i + r + 1).coerceAtMost(len - 1) * step]
+                val sub = src[base + (i - r).coerceAtLeast(0) * step]
+                sa += (add ushr 24) - (sub ushr 24)
+                sr += ((add shr 16) and 0xFF) - ((sub shr 16) and 0xFF)
+                sg += ((add shr 8) and 0xFF) - ((sub shr 8) and 0xFF)
+                sb += (add and 0xFF) - (sub and 0xFF)
+            }
+        }
     }
 
     /** Ambil warna dominan, lalu rapikan agar tidak terlalu pucat/terang/gelap. */
@@ -98,6 +150,10 @@ class GameRepository(private val context: Context) {
 
     private companion object {
         const val ICON_PX = 160
+        const val BACKDROP_SRC = 256   // sumber logo untuk latar (resolusi tinggi)
+        const val BACKDROP_PX = 128    // ukuran latar setelah di-zoom
+        const val ZOOM_MARGIN = 0.20f  // makin besar = makin zoom
+        const val BLUR_RADIUS = 6      // makin besar = makin blur
         val FALLBACK = Color(0xFF1565C0)
     }
 }

@@ -162,18 +162,6 @@ private fun GameCard(
                 alpha = lerp(1f, 0.55f, d)
                 translationY = bob() * (1f - d) * 5f * density // melayang halus
             }
-            .drawBehind {
-                // Cahaya warna game di belakang kartu
-                drawRoundRect(
-                    brush = Brush.radialGradient(
-                        listOf(game.accent.copy(alpha = 0.45f), Color.Transparent),
-                        radius = size.maxDimension * 0.85f,
-                    ),
-                    topLeft = Offset(-size.width * 0.15f, -size.height * 0.08f),
-                    size = Size(size.width * 1.3f, size.height * 1.2f),
-                    cornerRadius = CornerRadius(80f),
-                )
-            }
             .clip(shape)
             .background(game.accent)
             .clickable(interactionSource = interaction, indication = null) { onClick() }

@@ -1,18 +1,19 @@
 package com.gviq.space.ui.home
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -43,9 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -65,6 +63,7 @@ import androidx.compose.ui.util.lerp
 import com.gviq.space.audio.Sfx
 import com.gviq.space.audio.SoundFx
 import com.gviq.space.data.GameApp
+import com.gviq.space.i18n.LocalStrings
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.lerp as lerpColor
@@ -79,7 +78,9 @@ fun GameCarousel(
     games: List<GameApp>,
     pagerState: PagerState,
     sfx: SoundFx,
+    tilt: Boolean,
     onLaunch: (String) -> Unit,
+    onLongPress: (GameApp) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -112,6 +113,7 @@ fun GameCarousel(
 
             GameCard(
                 game = game,
+                tilt = tilt,
                 // 0 = di tengah, negatif = kiri, positif = kanan
                 offset = { (page - pagerState.currentPage) - pagerState.currentPageOffsetFraction },
                 bob = { bob.value },
@@ -124,19 +126,24 @@ fun GameCarousel(
                         scope.launch { pagerState.animateScrollToPage(page) }
                     }
                 },
+                onLongPress = { onLongPress(game) },
             )
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GameCard(
     game: GameApp,
+    tilt: Boolean,
     offset: () -> Float,
     bob: () -> Float,
     modifier: Modifier,
     onClick: () -> Unit,
+    onLongPress: () -> Unit,
 ) {
+    val s = LocalStrings.current
     val shape = RoundedCornerShape(30.dp)
     val iconShape = RoundedCornerShape(22.dp)
     val density = LocalDensity.current.density
@@ -154,17 +161,22 @@ private fun GameCard(
             .graphicsLayer {
                 val o = offset().coerceIn(-1.5f, 1.5f)
                 val d = o.absoluteValue.coerceAtMost(1f)
-                val s = lerp(1f, 0.8f, d) * press.value
-                scaleX = s
-                scaleY = s
-                rotationY = o.coerceIn(-1f, 1f) * TILT_DEG
+                val scale = lerp(1f, 0.8f, d) * press.value
+                scaleX = scale
+                scaleY = scale
+                rotationY = if (tilt) o.coerceIn(-1f, 1f) * TILT_DEG else 0f
                 cameraDistance = 16f * density
                 alpha = lerp(1f, 0.55f, d)
                 translationY = bob() * (1f - d) * 5f * density // melayang halus
             }
             .clip(shape)
             .background(game.accent)
-            .clickable(interactionSource = interaction, indication = null) { onClick() }
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onLongClick = onLongPress,
+                onClick = onClick,
+            ),
     ) {
         // Latar: logo di-zoom, bergeser pelan (parallax)
         Image(
@@ -174,10 +186,10 @@ private fun GameCard(
             filterQuality = FilterQuality.High,
             colorFilter = Vivid,
             modifier = Modifier.fillMaxSize().graphicsLayer {
-                val s = offset().coerceIn(-1f, 1f)
+                val shift = offset().coerceIn(-1f, 1f)
                 scaleX = 1.3f
                 scaleY = 1.3f
-                translationX = -s * size.width * 0.12f
+                translationX = -shift * size.width * 0.12f
             },
         )
         Box(
@@ -186,23 +198,23 @@ private fun GameCard(
                     0f to Color.Black.copy(alpha = 0f),
                     0.5f to Color.Black.copy(alpha = 0.15f),
                     1f to Color.Black.copy(alpha = 0.78f),
-                )
-            )
+                ),
+            ),
         )
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
                     0f to Color.White.copy(alpha = 0.16f),
                     0.4f to Color.Transparent,
-                )
-            )
+                ),
+            ),
         )
         Box(
             Modifier.fillMaxSize().border(
                 1.dp,
                 Brush.linearGradient(listOf(Color.White.copy(alpha = 0.5f), Color.White.copy(alpha = 0.04f))),
                 shape,
-            )
+            ),
         )
 
         Column(
@@ -262,13 +274,13 @@ private fun GameCard(
                 }
             }
 
-            PlayButton(game.accent)
+            PlayButton(game.accent, s.start)
         }
     }
 }
 
 @Composable
-private fun PlayButton(accent: Color) {
+private fun PlayButton(accent: Color, label: String) {
     val ink = lerpColor(accent, Color.Black, 0.5f)
     Row(
         Modifier
@@ -289,6 +301,6 @@ private fun PlayButton(accent: Color) {
             drawPath(p, ink)
         }
         Spacer(Modifier.width(8.dp))
-        Text("MULAI", color = ink, fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 2.sp)
+        Text(label, color = ink, fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 2.sp)
     }
 }

@@ -44,6 +44,9 @@ class SoundFx(context: Context) {
     private var lastSelectAt = 0L
     private var lastSwipeAt = 0L
 
+    /** Dimatikan dari Pengaturan › Efek suara. */
+    @Volatile var enabled = true
+
     init {
         pool.setOnLoadCompleteListener { _, id, status ->
             if (status == 0) {
@@ -65,6 +68,7 @@ class SoundFx(context: Context) {
     }
 
     fun play(effect: Sfx) {
+        if (!enabled) return
         // Mengikuti mode dering: HP silent/getar = tidak berbunyi
         if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
         val now = SystemClock.uptimeMillis()

@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.gviq.space.data.WaveMode
 import com.gviq.space.ui.theme.BlueLight
 import com.gviq.space.ui.theme.BlueMid
 import com.gviq.space.ui.theme.NavyDeep
@@ -54,6 +55,7 @@ fun WaveBackground(
     accent: Color,
     modifier: Modifier = Modifier,
     scroll: () -> Float = { 0f },
+    mode: WaveMode = WaveMode.NORMAL,
 ) {
     val context = LocalContext.current
     val powerSave = remember {
@@ -61,14 +63,14 @@ fun WaveBackground(
     }
     val color by animateColorAsState(accent, tween(700), label = "waveColor")
 
-    // Mode hemat daya: gelombang diam
-    val time: State<Float> = if (powerSave) {
+    // Mode hemat daya atau gelombang dimatikan di Pengaturan: gelombang diam
+    val time: State<Float> = if (powerSave || mode == WaveMode.OFF) {
         remember { mutableStateOf(0.12f) }
     } else {
         rememberInfiniteTransition(label = "waves").animateFloat(
             initialValue = 0f,
             targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing)),
+            animationSpec = infiniteRepeatable(tween(if (mode == WaveMode.CALM) 40_000 else 24_000, easing = LinearEasing)),
             label = "t",
         )
     }

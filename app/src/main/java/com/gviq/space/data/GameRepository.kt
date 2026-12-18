@@ -11,6 +11,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toBitmap
 import androidx.palette.graphics.Palette
 import kotlinx.coroutines.Dispatchers
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.withContext
 
 /**
@@ -38,9 +39,29 @@ object KnownGames {
     )
 }
 
+/** Satu aplikasi yang punya ikon peluncur (ringan, tanpa bitmap). */
+data class AppItem(
+    val packageName: String,
+    val label: String,
+    val autoGame: Boolean,   // terdeteksi sebagai game oleh sistem / daftar KnownGames
+    val stamp: Long,         // waktu update terakhir, dipakai untuk cache
+)
+
+/** Aturan tampil: disembunyikan > ditambahkan manual > deteksi otomatis. */
+fun AppItem.isVisible(show: Set<String>, hide: Set<String>): Boolean = when {
+    packageName in hide -> false
+    packageName in show -> true
+    else -> autoGame
+}
+
 class GameRepository(private val context: Context) {
 
-    suspend fun loadGames(): List<GameApp> = withContext(Dispatchers.Default) {
+    private class Cached(val stamp: Long, val game: GameApp)
+
+    private val cache = ConcurrentHashMap<String, Cached>()
+
+    /** Memindai semua aplikasi yang punya ikon peluncur. Cepat, tanpa memuat bitmap. */
+    suspend fun scanApps(): List<AppItem> = withContext(Dispatchers.Default) {
         val pm = context.packageManager
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
 
@@ -50,13 +71,42 @@ class GameRepository(private val context: Context) {
         resolved
             .map { it.activityInfo.applicationInfo }
             .filter { it.packageName != context.packageName }
-            .filter {
-                it.category == ApplicationInfo.CATEGORY_GAME ||
-                    it.packageName in KnownGames.genres
-            }
             .distinctBy { it.packageName }
-            .map { toGameApp(pm, it) }
+            .map { info ->
+                AppItem(
+                    packageName = info.packageName,
+                    label = info.loadLabel(pm).toString(),
+                    autoGame = info.category == ApplicationInfo.CATEGORY_GAME ||
+                        info.packageName in KnownGames.genres,
+                    stamp = lastUpdate(pm, info.packageName),
+                )
+            }
             .sortedBy { it.label.lowercase() }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun lastUpdate(pm: PackageManager, pkg: String): Long =
+        try {
+            pm.getPackageInfo(pkg, 0).lastUpdateTime
+        } catch (e: PackageManager.NameNotFoundException) {
+            0L
+        }
+
+    /** Membuat kartu game (ikon, warna, latar blur). Hasilnya di-cache sampai aplikasinya diperbarui. */
+    @Suppress("DEPRECATION")
+    suspend fun toGames(items: List<AppItem>): List<GameApp> = withContext(Dispatchers.Default) {
+        val pm = context.packageManager
+        items.mapNotNull { item ->
+            val hit = cache[item.packageName]
+            if (hit != null && hit.stamp == item.stamp) return@mapNotNull hit.game
+            try {
+                val game = toGameApp(pm, pm.getApplicationInfo(item.packageName, 0))
+                cache[item.packageName] = Cached(item.stamp, game)
+                game
+            } catch (e: Exception) {
+                null
+            }
+        }
     }
 
     private fun toGameApp(pm: PackageManager, info: ApplicationInfo): GameApp {

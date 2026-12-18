@@ -32,7 +32,7 @@ class ControllerMonitor(context: Context) : InputManager.InputDeviceListener {
     override fun onInputDeviceChanged(deviceId: Int) = refresh()
 
     private fun refresh() {
-        _controllers.value = im.inputDeviceIds.mapNotNull { id ->
+        _controllers.value = im.inputDeviceIds.toList().mapNotNull { id ->
             val d = InputDevice.getDevice(id) ?: return@mapNotNull null
             if (d.isVirtual || !isController(d)) return@mapNotNull null
             ControllerInfo(id, d.name ?: "Controller", battery(d))

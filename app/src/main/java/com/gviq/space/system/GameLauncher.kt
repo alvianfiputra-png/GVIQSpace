@@ -13,11 +13,10 @@ object GameLauncher {
         val launch = app.packageManager.getLaunchIntentForPackage(pkg) ?: return false
         val now = System.currentTimeMillis()
 
-        // Dengan akses penggunaan, service memantau game (overlay, durasi akurat, DND selama main).
+        // Dengan akses penggunaan, service memantau game (overlay dan durasi akurat).
         var tracked = false
         if (Permissions.hasUsageAccess(app)) {
             ActiveSession.save(app, pkg, now, 0L)
-            AppState.sessionActive = true
             tracked = try {
                 ContextCompat.startForegroundService(app, GameSessionService.startIntent(app, pkg))
                 true
@@ -27,10 +26,8 @@ object GameLauncher {
         }
         if (!tracked) {
             // Cadangan: durasi dihitung saat pengguna kembali ke GVIQ Space.
-            AppState.sessionActive = false
             ActiveSession.save(app, pkg, now, 0L)
         }
-        DndController.sync(app)
 
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(launch)

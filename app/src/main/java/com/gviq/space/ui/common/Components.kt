@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,14 +51,30 @@ import com.gviq.space.ui.theme.BlueMid
 import com.gviq.space.ui.theme.NavyDeep
 import com.gviq.space.ui.theme.TextSecondary
 
-/** Latar statis (tanpa animasi) untuk layar Pengaturan, Statistik, dan Kelola game. */
+/** Latar statis premium dengan ambient glow halus untuk Pengaturan, Statistik, dan Kelola game. */
 @Composable
 fun StaticBackground() {
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(NavyDeep, Color(0xFF0B1F3F), NavyDeep))),
-    )
+    Canvas(Modifier.fillMaxSize()) {
+        drawRect(Brush.verticalGradient(listOf(Color(0xFF071120), Color(0xFF0B1F3F), NavyDeep)))
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(BlueMid.copy(alpha = 0.16f), Color.Transparent),
+                center = Offset(size.width * 0.15f, size.height * 0.1f),
+                radius = size.maxDimension * 0.45f,
+            ),
+            radius = size.maxDimension * 0.45f,
+            center = Offset(size.width * 0.15f, size.height * 0.1f),
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(BlueLight.copy(alpha = 0.08f), Color.Transparent),
+                center = Offset(size.width * 0.88f, size.height * 0.9f),
+                radius = size.maxDimension * 0.42f,
+            ),
+            radius = size.maxDimension * 0.42f,
+            center = Offset(size.width * 0.88f, size.height * 0.9f),
+        )
+    }
 }
 
 @Composable
@@ -67,17 +84,23 @@ fun GlassIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, content:
             .size(40.dp)
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.08f))
-            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f)),
+                ),
+                CircleShape,
+            )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { content() }
 }
 
 @Composable
-fun ScreenTopBar(title: String, onBack: () -> Unit) {
+fun ScreenTopBar(title: String, onBack: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
     val s = LocalStrings.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GlassIconButton(onClick = onBack) {
@@ -85,23 +108,31 @@ fun ScreenTopBar(title: String, onBack: () -> Unit) {
                 Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = s.back,
                 tint = Color.White,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(20.dp),
             )
         }
-        Spacer(Modifier.width(12.dp))
-        Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(14.dp))
+        Text(
+            title,
+            color = Color.White,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.3.sp,
+            modifier = Modifier.weight(1f),
+        )
+        trailing?.invoke()
     }
 }
 
 @Composable
-fun SectionLabel(text: String) {
+fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text.uppercase(),
         color = BlueLight,
-        fontSize = 12.sp,
+        fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = 1.5.sp,
-        modifier = Modifier.padding(start = 6.dp, top = 18.dp, bottom = 6.dp),
+        letterSpacing = 1.6.sp,
+        modifier = modifier.padding(start = 6.dp, top = 16.dp, bottom = 6.dp),
     )
 }
 
@@ -112,10 +143,27 @@ fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
         modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.06f))
-            .border(1.dp, Color.White.copy(alpha = 0.10f), shape)
-            .padding(vertical = 6.dp),
+            .background(Color.White.copy(alpha = 0.055f))
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.04f)),
+                ),
+                shape,
+            )
+            .padding(vertical = 4.dp),
         content = content,
+    )
+}
+
+@Composable
+fun CardDivider() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+            .height(0.5.dp)
+            .background(Color.White.copy(alpha = 0.08f)),
     )
 }
 
@@ -124,8 +172,9 @@ fun SmallLabel(text: String) {
     Text(
         text = text,
         color = TextSecondary,
-        fontSize = 12.sp,
-        modifier = Modifier.padding(start = 14.dp, top = 8.dp),
+        fontSize = 11.5.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 2.dp),
     )
 }
 
@@ -144,8 +193,11 @@ fun ToggleRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 15.sp)
-            if (subtitle != null) Text(subtitle, color = TextSecondary, fontSize = 12.sp)
+            Text(title, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+            if (subtitle != null) {
+                Spacer(Modifier.height(1.dp))
+                Text(subtitle, color = TextSecondary, fontSize = 12.sp, lineHeight = 16.sp)
+            }
         }
         Spacer(Modifier.width(12.dp))
         Switch(
@@ -155,8 +207,8 @@ fun ToggleRow(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = BlueMid,
                 uncheckedThumbColor = TextSecondary,
-                uncheckedTrackColor = Color.White.copy(alpha = 0.10f),
-                uncheckedBorderColor = Color.White.copy(alpha = 0.25f),
+                uncheckedTrackColor = Color.White.copy(alpha = 0.08f),
+                uncheckedBorderColor = Color.White.copy(alpha = 0.22f),
             ),
         )
     }
@@ -166,18 +218,23 @@ fun ToggleRow(
 fun ChipToggle(text: String, selected: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(50)
     val fill = if (selected) {
-        Brush.horizontalGradient(listOf(BlueMid, BlueLight.copy(alpha = 0.8f)))
+        Brush.horizontalGradient(listOf(BlueMid, BlueLight.copy(alpha = 0.85f)))
     } else {
-        SolidColor(Color.White.copy(alpha = 0.08f))
+        SolidColor(Color.White.copy(alpha = 0.07f))
     }
     Text(
         text = text,
         color = if (selected) Color.White else TextSecondary,
-        fontSize = 13.sp,
+        fontSize = 12.5.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         modifier = Modifier
             .clip(shape)
             .background(fill)
+            .border(
+                1.dp,
+                if (selected) BlueLight.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.08f),
+                shape,
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     )
@@ -206,15 +263,18 @@ fun AppIcon(packageName: String, size: Dp, modifier: Modifier = Modifier) {
         Image(
             bitmap = bitmap,
             contentDescription = null,
-            modifier = modifier.size(size).clip(RoundedCornerShape(size * 0.22f)),
+            modifier = modifier
+                .size(size)
+                .clip(RoundedCornerShape(size * 0.24f))
+                .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(size * 0.24f)),
         )
     } else {
-        Box(modifier.size(size).clip(RoundedCornerShape(size * 0.22f)).background(Color.White.copy(alpha = 0.1f)))
+        Box(modifier.size(size).clip(RoundedCornerShape(size * 0.24f)).background(Color.White.copy(alpha = 0.1f)))
     }
 }
 
 @Composable
-fun BarChartIcon(tint: Color, modifier: Modifier = Modifier.size(20.dp)) {
+fun BarChartIcon(tint: Color, modifier: Modifier = Modifier.size(19.dp)) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -227,7 +287,7 @@ fun BarChartIcon(tint: Color, modifier: Modifier = Modifier.size(20.dp)) {
 }
 
 @Composable
-fun GamepadIcon(tint: Color, modifier: Modifier = Modifier.size(20.dp, 14.dp)) {
+fun GamepadIcon(tint: Color, modifier: Modifier = Modifier.size(19.dp, 13.dp)) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height

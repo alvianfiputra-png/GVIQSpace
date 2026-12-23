@@ -9,9 +9,6 @@ import kotlinx.coroutines.flow.update
 
 enum class Lang(val tag: String) { ID("id"), EN("en") }
 
-/** filter = NotificationManager.INTERRUPTION_FILTER_* (PRIORITY=2, NONE=3, ALARMS=4) */
-enum class DndLevel(val filter: Int) { PRIORITY(2), ALARMS(4), SILENT(3) }
-
 enum class WaveMode { OFF, CALM, NORMAL }
 
 enum class OverlayItem { TEMP, FPS, GPU, BATTERY, RAM, CLOCK }
@@ -27,8 +24,6 @@ data class AppSettings(
     ),
     val overlayAtTop: Boolean = true,
     val overlayCollapsed: Boolean = false,
-    val dndEnabled: Boolean = true,
-    val dndLevel: DndLevel = DndLevel.PRIORITY,
     val waveMode: WaveMode = WaveMode.NORMAL,
     val tiltEnabled: Boolean = true,
     val headerStats: Boolean = true,
@@ -66,8 +61,6 @@ class Prefs private constructor(context: Context) {
                 ?: d.overlayItems,
             overlayAtTop = sp.getBoolean("ov_top", d.overlayAtTop),
             overlayCollapsed = sp.getBoolean("ov_collapsed", d.overlayCollapsed),
-            dndEnabled = sp.getBoolean("dnd_on", d.dndEnabled),
-            dndLevel = enumOf(sp.getString("dnd_level", null), d.dndLevel),
             waveMode = enumOf(sp.getString("wave", null), d.waveMode),
             tiltEnabled = sp.getBoolean("tilt", d.tiltEnabled),
             headerStats = sp.getBoolean("header_stats", d.headerStats),
@@ -87,8 +80,6 @@ class Prefs private constructor(context: Context) {
             .putStringSet("ov_items", s.overlayItems.map { it.name }.toSet())
             .putBoolean("ov_top", s.overlayAtTop)
             .putBoolean("ov_collapsed", s.overlayCollapsed)
-            .putBoolean("dnd_on", s.dndEnabled)
-            .putString("dnd_level", s.dndLevel.name)
             .putString("wave", s.waveMode.name)
             .putBoolean("tilt", s.tiltEnabled)
             .putBoolean("header_stats", s.headerStats)

@@ -8,6 +8,7 @@ import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -16,6 +17,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,21 +37,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gviq.space.audio.rememberSoundFx
-import com.gviq.space.data.Lang
 import com.gviq.space.i18n.LocalStrings
 import com.gviq.space.i18n.Strings
 import com.gviq.space.system.ActiveSession
-import com.gviq.space.system.AppState
 import com.gviq.space.system.ControllerAction
 import com.gviq.space.system.ControllerInput
 import com.gviq.space.system.ControllerMonitor
-import com.gviq.space.system.DndController
 import com.gviq.space.system.GameLauncher
 import com.gviq.space.system.ShortcutHelper
 import com.gviq.space.ui.home.HomeScreen
@@ -73,6 +76,13 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+        hideSystemBars()
+
         setContent {
             GVIQSpaceTheme { AppRoot() }
         }
@@ -82,16 +92,26 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        AppState.gvIqVisible = true
         ActiveSession.finalizeStale(this)   // selesaikan sesi game yang tertinggal
-        DndController.sync(this)            // DND otomatis saat masuk GVIQ Space
         ShortcutHelper.update(this)         // 3 game terlama dimainkan -> shortcut ikon
     }
 
-    override fun onStop() {
-        AppState.gvIqVisible = false
-        DndController.sync(this)            // kembalikan DND jika tidak ada game berjalan
-        super.onStop()
+    override fun onResume() {
+        super.onResume()
+        hideSystemBars()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    /** Mode full-screen imersif penuh untuk mobile (status bar & nav bar tersembunyi). */
+    private fun hideSystemBars() {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
     // Controller: tombol dan stik ditangani sebelum Compose memprosesnya
@@ -105,12 +125,12 @@ class MainActivity : ComponentActivity() {
         return super.dispatchGenericMotionEvent(ev)
     }
 
-    /** Shortcut ikon app: langsung membuka game lewat alur GVIQ Space (overlay, durasi, DND). */
+    /** Shortcut ikon app: langsung membuka game lewat alur GVIQ Space (overlay & durasi). */
     private fun handleLaunchIntent(i: Intent?) {
         val incoming = i ?: return
         if (incoming.action != ShortcutHelper.ACTION_LAUNCH_GAME) return
         val pkg = incoming.getStringExtra(ShortcutHelper.EXTRA_PKG) ?: return
-        intent = Intent(Intent.ACTION_MAIN) // jangan diulang jika activity dibuat ulang
+        intent = Intent(Intent.ACTION_MAIN)
         window.decorView.post { GameLauncher.start(this, pkg) }
     }
 }
@@ -129,7 +149,6 @@ private fun AppRoot(vm: HomeViewModel = viewModel()) {
 
     val strings = remember(settings.language) { Strings(settings.language) }
 
-    // Dibuat sejak awal agar semua suara sudah termuat saat animasi loading selesai
     val sfx = rememberSoundFx()
     SideEffect { sfx.enabled = settings.soundEnabled }
 
@@ -141,6 +160,7 @@ private fun AppRoot(vm: HomeViewModel = viewModel()) {
     val controllers by controllerMonitor.controllers.collectAsStateWithLifecycle()
 
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
+    var manageReturnPage by rememberSaveable { mutableStateOf(Page.SETTINGS) }
     var minSplashDone by rememberSaveable { mutableStateOf(false) }
     var enterPlayed by rememberSaveable { mutableStateOf(false) }
     var lastPage by rememberSaveable { mutableIntStateOf(0) }
@@ -148,29 +168,27 @@ private fun AppRoot(vm: HomeViewModel = viewModel()) {
 
     LaunchedEffect(Unit) {
         if (!minSplashDone) {
-            delay(2_000)
+            delay(1_800)
             minSplashDone = true
         }
     }
 
-    // Daftar game diperbarui otomatis: tiap app dibuka dan saat ada instal/hapus aplikasi
     LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.refresh() }
     PackageChangeEffect { vm.refresh() }
 
     val splash = !minSplashDone || state.loading
 
-    // Dialog sambutan: arahkan pengguna ke izin yang dibutuhkan (sekali saja)
     LaunchedEffect(splash, settings.setupPromptShown) {
         if (!splash && !settings.setupPromptShown) showSetup = true
     }
 
-    // Navigasi lewat controller (B = kembali, Start = pengaturan, Select/Y = statistik)
     val latestPage by rememberUpdatedState(page)
+    val latestManageReturn by rememberUpdatedState(manageReturnPage)
     LaunchedEffect(Unit) {
         ControllerInput.events.collect { action ->
             when (action) {
                 ControllerAction.BACK -> {
-                    if (latestPage == Page.MANAGE) page = Page.SETTINGS
+                    if (latestPage == Page.MANAGE) page = latestManageReturn
                     else if (latestPage != Page.HOME) page = Page.HOME
                 }
                 ControllerAction.SETTINGS -> if (latestPage == Page.HOME) page = Page.SETTINGS
@@ -181,14 +199,14 @@ private fun AppRoot(vm: HomeViewModel = viewModel()) {
     }
 
     BackHandler(enabled = !splash && page != Page.HOME) {
-        page = if (page == Page.MANAGE) Page.SETTINGS else Page.HOME
+        page = if (page == Page.MANAGE) manageReturnPage else Page.HOME
     }
 
     CompositionLocalProvider(LocalStrings provides strings) {
         Surface(Modifier.fillMaxSize(), color = NavyDeep) {
             Crossfade(
                 targetState = if (splash) null else page,
-                animationSpec = tween(350),
+                animationSpec = tween(320),
                 label = "root",
             ) { target ->
                 when (target) {
@@ -196,6 +214,7 @@ private fun AppRoot(vm: HomeViewModel = viewModel()) {
                     Page.HOME -> HomeScreen(
                         games = state.games,
                         stats = sysStats,
+                        playStats = playStats,
                         settings = settings,
                         sfx = sfx,
                         controllers = controllers,
@@ -205,6 +224,10 @@ private fun AppRoot(vm: HomeViewModel = viewModel()) {
                         onPageChanged = { lastPage = it },
                         onOpenStats = { page = Page.STATS },
                         onOpenSettings = { page = Page.SETTINGS },
+                        onOpenManage = {
+                            manageReturnPage = Page.HOME
+                            page = Page.MANAGE
+                        },
                         onHideGame = { vm.setGameVisible(it, false) },
                         onIgnoreController = { vm.updateSettings { s -> s.copy(controllerEnabled = false) } },
                     )
@@ -215,15 +238,19 @@ private fun AppRoot(vm: HomeViewModel = viewModel()) {
                     )
                     Page.SETTINGS -> SettingsScreen(
                         settings = settings,
+                        sysStats = sysStats,
                         onChange = { transform -> vm.updateSettings(transform) },
-                        onManageGames = { page = Page.MANAGE },
+                        onManageGames = {
+                            manageReturnPage = Page.SETTINGS
+                            page = Page.MANAGE
+                        },
                         onBack = { page = Page.HOME },
                     )
                     Page.MANAGE -> ManageGamesScreen(
                         apps = apps,
                         settings = settings,
                         onSetVisible = { pkg, visible -> vm.setGameVisible(pkg, visible) },
-                        onBack = { page = Page.SETTINGS },
+                        onBack = { page = manageReturnPage },
                     )
                 }
             }
@@ -235,6 +262,7 @@ private fun AppRoot(vm: HomeViewModel = viewModel()) {
                     showSetup = false
                     vm.updateSettings { it.copy(setupPromptShown = true) }
                 },
+                shape = RoundedCornerShape(24.dp),
                 containerColor = BlueDark,
                 titleContentColor = Color.White,
                 textContentColor = TextSecondary,

@@ -43,7 +43,6 @@ object ActiveSession {
 
         PlayStats.get(c).addSession(pkg, start, duration)
         clear(c)
-        AppState.sessionActive = false
         ShortcutHelper.update(c)
     }
 }

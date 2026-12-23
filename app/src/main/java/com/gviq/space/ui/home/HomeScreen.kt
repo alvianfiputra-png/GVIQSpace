@@ -3,22 +3,26 @@ package com.gviq.space.ui.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -36,6 +40,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -51,6 +56,7 @@ import com.gviq.space.audio.Sfx
 import com.gviq.space.audio.SoundFx
 import com.gviq.space.data.AppSettings
 import com.gviq.space.data.GameApp
+import com.gviq.space.data.GameStat
 import com.gviq.space.data.SystemStats
 import com.gviq.space.i18n.LocalStrings
 import com.gviq.space.system.ControllerAction
@@ -67,6 +73,7 @@ import com.gviq.space.ui.theme.BlueDark
 import com.gviq.space.ui.theme.BlueLight
 import com.gviq.space.ui.theme.BlueMid
 import com.gviq.space.ui.theme.TextSecondary
+import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -75,6 +82,7 @@ import kotlinx.coroutines.launch
 fun HomeScreen(
     games: List<GameApp>,
     stats: SystemStats,
+    playStats: Map<String, GameStat>,
     settings: AppSettings,
     sfx: SoundFx,
     controllers: List<ControllerInfo>,
@@ -84,6 +92,7 @@ fun HomeScreen(
     onPageChanged: (Int) -> Unit,
     onOpenStats: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenManage: () -> Unit,
     onHideGame: (String) -> Unit,
     onIgnoreController: () -> Unit,
 ) {
@@ -110,16 +119,15 @@ fun HomeScreen(
             scope.launch {
                 if (latestSettings.hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 sfx.play(Sfx.LAUNCH)
-                delay(150) // suara tetap berlanjut di latar saat game terbuka
+                delay(140)
                 GameLauncher.start(context, pkg)
-                delay(700)
+                delay(680)
                 launching = false
             }
         }
     }
     val latestStart by rememberUpdatedState(startGame)
 
-    // Masuk halaman pilih game (setelah animasi loading): sfx2, sekali saja per sesi aplikasi
     LaunchedEffect(Unit) {
         if (playEnter) {
             sfx.play(Sfx.ENTER)
@@ -127,7 +135,6 @@ fun HomeScreen(
         }
     }
 
-    // Geser atau pindah kartu: simpan posisi, getar halus, dan suara pilih game
     LaunchedEffect(pagerState) {
         var first = true
         snapshotFlow { pagerState.currentPage }.collect { page ->
@@ -141,7 +148,6 @@ fun HomeScreen(
         }
     }
 
-    // Controller: kiri/kanan memilih game, A memulai
     LaunchedEffect(Unit) {
         ControllerInput.events.collect { action ->
             val list = latestGames
@@ -173,7 +179,12 @@ fun HomeScreen(
             scroll = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
         )
 
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .displayCutoutPadding()
+                .padding(vertical = 8.dp),
+        ) {
             Header(
                 stats = stats,
                 showStats = settings.headerStats,
@@ -184,14 +195,23 @@ fun HomeScreen(
 
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (games.isEmpty()) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(s.noGames, color = TextSecondary, fontSize = 15.sp)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
+                            .clickable(onClick = onOpenManage)
+                            .padding(horizontal = 28.dp, vertical = 22.dp),
+                    ) {
+                        Text(s.noGames, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(4.dp))
-                        Text(s.noGamesHint, color = TextSecondary.copy(alpha = 0.7f), fontSize = 12.sp)
+                        Text(s.noGamesHint, color = TextSecondary, fontSize = 12.sp)
                     }
                 } else {
                     GameCarousel(
                         games = games,
+                        playStats = playStats,
                         pagerState = pagerState,
                         sfx = sfx,
                         tilt = settings.tiltEnabled,
@@ -204,9 +224,9 @@ fun HomeScreen(
                 }
             }
 
-            // Bawah: tombol Pengaturan di pojok kiri, indikator halaman di tengah
+            // Bawah: Pengaturan (kiri), indikator + counter/hint (tengah), Kelola Game (kanan)
             Box(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 GlassIconButton(onClick = onOpenSettings, modifier = Modifier.align(Alignment.CenterStart)) {
@@ -214,18 +234,52 @@ fun HomeScreen(
                         Icons.Filled.Settings,
                         contentDescription = s.settings,
                         tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (games.size > 1) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            PageIndicator(count = games.size, current = current, accent = accent)
+                            Text(
+                                "${current + 1}/${games.size}",
+                                color = TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    if (controller != null) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            s.controllerHint,
+                            color = TextSecondary.copy(alpha = 0.72f),
+                            fontSize = 10.sp,
+                            letterSpacing = 0.4.sp,
+                        )
+                    }
+                }
+
+                GlassIconButton(onClick = onOpenManage, modifier = Modifier.align(Alignment.CenterEnd)) {
+                    Icon(
+                        Icons.Filled.Add,
+                        contentDescription = s.manageGames,
+                        tint = Color.White,
                         modifier = Modifier.size(22.dp),
                     )
                 }
-                PageIndicator(count = games.size, current = current, accent = accent)
             }
         }
     }
 
-    // ---- dialog sembunyikan game (tekan lama kartu) ----
     hideTarget?.let { game ->
         AlertDialog(
             onDismissRequest = { hideTarget = null },
+            shape = RoundedCornerShape(24.dp),
             containerColor = BlueDark,
             titleContentColor = Color.White,
             textContentColor = TextSecondary,
@@ -243,10 +297,10 @@ fun HomeScreen(
         )
     }
 
-    // ---- dialog controller (putuskan) ----
     if (showController && controller != null) {
         AlertDialog(
             onDismissRequest = { showController = false },
+            shape = RoundedCornerShape(24.dp),
             containerColor = BlueDark,
             titleContentColor = Color.White,
             textContentColor = TextSecondary,
@@ -286,39 +340,67 @@ private fun Header(
     onOpenStats: () -> Unit,
     onController: () -> Unit,
 ) {
-    val s = LocalStrings.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        GviqLogo(logoSize = 36.dp)
-        Spacer(Modifier.width(10.dp))
+        GviqLogo(logoSize = 32.dp)
+        Spacer(Modifier.width(9.dp))
         Text(
             text = buildAnnotatedString {
-                withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.Bold)) { append("GVIQ") }
+                withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.Black)) { append("GVIQ") }
                 withStyle(SpanStyle(color = BlueLight, fontWeight = FontWeight.Medium)) { append(" SPACE") }
             },
-            fontSize = 18.sp,
-            letterSpacing = 4.sp,
+            fontSize = 16.sp,
+            letterSpacing = 3.2.sp,
+            maxLines = 1,
         )
 
         if (showStats) {
-            Spacer(Modifier.width(18.dp))
-            StatChip(label = "GPU", value = stats.gpuPercent?.let { "$it%" } ?: "—")
-            Spacer(Modifier.width(8.dp))
-            val temp = stats.tempC
-            StatChip(
-                label = stats.tempSource,
-                value = if (temp != null) "${temp.roundToInt()}°C" else "—",
-                dot = temp?.let { tempColor(it) },
-            )
-        }
+            Spacer(Modifier.width(12.dp))
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val gpuValue = when {
+                    stats.gpuPercent != null -> "${stats.gpuPercent}%"
+                    stats.gpuClockMhz != null -> "${stats.gpuClockMhz}M"
+                    else -> "—"
+                }
+                StatChip(
+                    label = "GPU",
+                    value = gpuValue,
+                    dot = stats.gpuPercent?.let { gpuColor(it) },
+                )
 
-        Spacer(Modifier.weight(1f))
+                val temp = stats.tempC
+                StatChip(
+                    label = stats.tempSource,
+                    value = if (temp != null) "${temp.roundToInt()}°C" else "—",
+                    dot = temp?.let { tempColor(it) },
+                )
+
+                stats.ramFreeGb?.let { free ->
+                    StatChip(
+                        label = "RAM",
+                        value = String.format(Locale.US, "%.1fG", free),
+                    )
+                }
+
+                StatChip(
+                    label = "HZ",
+                    value = stats.displayRefreshHz.toString(),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
 
         if (controller != null) {
             ControllerChip(controller, onController)
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(8.dp))
         }
         GlassIconButton(onClick = onOpenStats) {
             BarChartIcon(Color.White)
@@ -332,31 +414,41 @@ private fun tempColor(celsius: Float): Color = when {
     else -> Color(0xFF69F0AE)
 }
 
+private fun gpuColor(percent: Int): Color = when {
+    percent >= 90 -> Color(0xFFFF5252)
+    percent >= 75 -> Color(0xFFFFB74D)
+    else -> Color(0xFF4FC3F7)
+}
+
 @Composable
 private fun StatChip(label: String, value: String, dot: Color? = null) {
     val shape = RoundedCornerShape(50)
     Row(
         Modifier
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(1.dp, Color.White.copy(alpha = 0.12f), shape)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .background(Color.White.copy(alpha = 0.07f))
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.05f)),
+                ),
+                shape,
+            )
+            .padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (dot != null) {
             Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
         }
-        Text(label, color = TextSecondary, fontSize = 11.sp, letterSpacing = 1.sp)
-        Spacer(Modifier.width(6.dp))
-        Text(value, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = TextSecondary, fontSize = 10.sp, letterSpacing = 0.8.sp, maxLines = 1)
+        Spacer(Modifier.width(5.dp))
+        Text(value, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
-/** Tampil saat ada controller terhubung. Ketuk untuk melihat opsi memutuskan. */
 @Composable
 private fun ControllerChip(controller: ControllerInfo, onClick: () -> Unit) {
-    val s = LocalStrings.current
     val shape = RoundedCornerShape(50)
     Row(
         Modifier
@@ -364,21 +456,21 @@ private fun ControllerChip(controller: ControllerInfo, onClick: () -> Unit) {
             .background(Color(0xFF69F0AE).copy(alpha = 0.12f))
             .border(1.dp, Color(0xFF69F0AE).copy(alpha = 0.45f), shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GamepadIcon(Color(0xFF69F0AE))
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(7.dp))
         Text(
             controller.name,
             color = Color.White,
-            fontSize = 12.sp,
+            fontSize = 11.5.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 130.dp),
+            modifier = Modifier.widthIn(max = 120.dp),
         )
         controller.battery?.let {
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
             Text("$it%", color = Color(0xFF69F0AE), fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
     }

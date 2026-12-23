@@ -2,7 +2,6 @@ package com.gviq.space.system
 
 import android.Manifest
 import android.app.AppOpsManager
-import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -24,9 +23,6 @@ object Permissions {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
-    fun hasDndAccess(c: Context): Boolean =
-        c.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
-
     fun hasNotifications(c: Context): Boolean =
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) ==
@@ -40,8 +36,6 @@ object Permissions {
         Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${c.packageName}"))
 
     fun usageIntent(): Intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
-
-    fun dndIntent(): Intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
 
     fun bluetoothIntent(): Intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
 

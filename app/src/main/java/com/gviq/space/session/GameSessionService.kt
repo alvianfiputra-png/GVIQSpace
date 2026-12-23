@@ -1,16 +1,13 @@
 package com.gviq.space.session
 
-import android.app.ActivityManager
 import android.app.PendingIntent
 import android.app.Service
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
-import android.os.BatteryManager
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.NotificationChannelCompat
@@ -26,7 +23,6 @@ import com.gviq.space.data.SystemMonitor
 import com.gviq.space.i18n.Strings
 import com.gviq.space.system.ActiveSession
 import com.gviq.space.system.AppState
-import com.gviq.space.system.DndController
 import com.gviq.space.system.Permissions
 import com.gviq.space.system.ShortcutHelper
 import java.text.SimpleDateFormat
@@ -47,12 +43,12 @@ import kotlinx.coroutines.withContext
  * Berjalan hanya saat game dibuka dari GVIQ Space. Tugasnya:
  *  1. mendeteksi game yang sedang di layar (lewat Akses penggunaan),
  *  2. menghitung durasi bermain yang akurat,
- *  3. menampilkan overlay hanya saat game di layar,
- *  4. berhenti sendiri begitu game ditutup, lalu menyimpan statistik dan mengembalikan DND.
+ *  3. menampilkan overlay performa (FPS, GPU, suhu, baterai, RAM, jam) hanya saat game di layar,
+ *  4. berhenti sendiri begitu game ditutup lalu menyimpan statistik.
  */
 class GameSessionService : Service() {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var loop: Job? = null
     private var overlay: OverlayController? = null
     private lateinit var prefs: Prefs
@@ -109,13 +105,12 @@ class GameSessionService : Service() {
     // ---- sesi ----
 
     private fun beginSession(pkg: String) {
-        if (gamePkg != null) finishSession(cancelLoop = true) // sesi game sebelumnya
+        if (gamePkg != null) finishSession(cancelLoop = true)
         gamePkg = pkg
         startedAt = System.currentTimeMillis()
         playedMs = 0L
-        AppState.sessionActive = true
+        fps.reset()
         ActiveSession.save(this, pkg, startedAt, 0L)
-        DndController.sync(this)
         loop = scope.launch { monitorLoop(pkg) }
     }
 
@@ -124,70 +119,80 @@ class GameSessionService : Service() {
         if (cancelLoop) loop?.cancel()
         loop = null
         overlay?.hide()
+        fps.reset()
         PlayStats.get(this).addSession(pkg, startedAt, playedMs)
         ActiveSession.clear(this)
-        AppState.sessionActive = false
-        DndController.sync(this)
         ShortcutHelper.update(this)
         gamePkg = null
     }
 
     private suspend fun monitorLoop(pkg: String) {
         val usm = getSystemService(UsageStatsManager::class.java)
-        val settings = prefs.settings.value
-        val wantOverlay = settings.overlayEnabled && Permissions.canDrawOverlays(this)
 
         var from = System.currentTimeMillis() - 3_000L
         var current: String? = null
         var seen = false
         var misses = 0
-        var last = SystemClock.elapsedRealtime()
-        var lastFlush = last
+        var lastTick = SystemClock.elapsedRealtime()
+        var lastFlush = lastTick
         var overlayShown = false
+        var lastItems: Set<OverlayItem> = emptySet()
 
         while (currentCoroutineContext().isActive) {
-            delay(POLL_MS)
-            val nowE = SystemClock.elapsedRealtime()
-            val dt = nowE - last
-            last = nowE
-            val nowW = System.currentTimeMillis()
+            val cycleStart = SystemClock.elapsedRealtime()
+            val settings = prefs.settings.value
+            val wantOverlay = settings.overlayEnabled && Permissions.canDrawOverlays(this)
 
-            current = foreground(usm, from, nowW, current)
-            from = nowW - 1_000L
+            val nowW = System.currentTimeMillis()
+            val fgResult = foreground(usm, from, nowW, current)
+            current = fgResult.pkg
+            from = if (fgResult.lastTs > 0L) {
+                fgResult.lastTs + 1L
+            } else {
+                (nowW - 1_500L).coerceAtLeast(from)
+            }
+
+            val dt = cycleStart - lastTick
+            lastTick = cycleStart
 
             if (current == pkg) {
                 seen = true
                 misses = 0
-                playedMs += dt
+                if (dt > 0L) playedMs += dt
             } else {
                 misses++
-                // sebelum game terlihat: beri waktu memuat; sesudahnya: 3 detik di luar game = selesai
                 if (misses >= (if (seen) END_MISSES else START_MISSES)) break
             }
 
-            // overlay hanya tampil saat game benar-benar di layar
             val showNow = wantOverlay && seen && current == pkg
-            if (showNow != overlayShown) {
+            val itemsChanged = settings.overlayItems != lastItems
+            if (showNow != overlayShown || (showNow && itemsChanged)) {
                 overlayShown = showNow
+                lastItems = settings.overlayItems
                 withContext(Dispatchers.Main) {
                     if (showNow) {
                         val o = overlay ?: OverlayController(this@GameSessionService, prefs)
                         overlay = o
-                        o.show()
+                        if (itemsChanged) o.rebuild() else o.show()
                     } else {
                         overlay?.hide()
                     }
                 }
             }
+
             if (showNow) {
                 val data = snapshot(pkg, settings.overlayItems)
                 withContext(Dispatchers.Main) { overlay?.render(data) }
             }
 
-            if (nowE - lastFlush >= 15_000L) {
+            if (cycleStart - lastFlush >= 15_000L) {
                 ActiveSession.flush(this, playedMs)
-                lastFlush = nowE
+                lastFlush = cycleStart
             }
+
+            // Kompensasi durasi baca sensor / dumpsys agar interval sampling tetap stabil ~1 Hz
+            val elapsed = SystemClock.elapsedRealtime() - cycleStart
+            delay((POLL_MS - elapsed).coerceAtLeast(250L))
         }
 
         withContext(Dispatchers.Main) {
@@ -196,48 +201,39 @@ class GameSessionService : Service() {
         }
     }
 
+    private data class FgState(val pkg: String?, val lastTs: Long)
+
     /** Mengikuti perpindahan aplikasi di layar lewat event penggunaan. */
-    private fun foreground(usm: UsageStatsManager, from: Long, to: Long, previous: String?): String? {
+    private fun foreground(usm: UsageStatsManager, from: Long, to: Long, previous: String?): FgState {
         var cur = previous
-        val events = usm.queryEvents(from, to) ?: return cur
+        var lastTs = 0L
+        val events = runCatching { usm.queryEvents(from, to) }.getOrNull() ?: return FgState(cur, lastTs)
         val e = UsageEvents.Event()
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
+            if (e.timeStamp > lastTs) lastTs = e.timeStamp
             when (e.eventType) {
                 UsageEvents.Event.ACTIVITY_RESUMED -> cur = e.packageName
                 UsageEvents.Event.ACTIVITY_PAUSED -> if (e.packageName == cur) cur = null
             }
         }
-        return cur
+        return FgState(cur, lastTs)
     }
 
     private fun snapshot(pkg: String, items: Set<OverlayItem>): OverlayData {
         val sys = monitor.read()
-
-        var percent: Int? = null
-        var charging = false
-        val bat = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        if (bat != null) {
-            val level = bat.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-            val scale = bat.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-            if (level >= 0 && scale > 0) percent = level * 100 / scale
-            val status = bat.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-            charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                status == BatteryManager.BATTERY_STATUS_FULL
-        }
-
-        val mem = ActivityManager.MemoryInfo()
-        getSystemService(ActivityManager::class.java).getMemoryInfo(mem)
-
         val fpsValue = if (OverlayItem.FPS in items) fps.read(pkg) else null
 
         return OverlayData(
             tempC = sys.tempC,
+            tempSource = sys.tempSource,
             gpu = sys.gpuPercent,
+            gpuClockMhz = sys.gpuClockMhz,
             fps = fpsValue,
-            battery = percent,
-            charging = charging,
-            ramFreeGb = mem.availMem / 1_073_741_824f,
+            refreshHz = sys.displayRefreshHz,
+            battery = sys.batteryPercent,
+            charging = sys.charging,
+            ramFreeGb = sys.ramFreeGb,
             clock = clockFormat.format(Date()),
         )
     }

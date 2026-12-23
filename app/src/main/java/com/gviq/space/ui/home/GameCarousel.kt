@@ -63,19 +63,19 @@ import androidx.compose.ui.util.lerp
 import com.gviq.space.audio.Sfx
 import com.gviq.space.audio.SoundFx
 import com.gviq.space.data.GameApp
+import com.gviq.space.data.GameStat
 import com.gviq.space.i18n.LocalStrings
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.lerp as lerpColor
 
-// Kemiringan kartu samping. Jika arah miring terlihat terbalik, ganti jadi -36f.
-private const val TILT_DEG = 36f
-
-private val Vivid = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.3f) })
+private const val TILT_DEG = 34f
+private val Vivid = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.32f) })
 
 @Composable
 fun GameCarousel(
     games: List<GameApp>,
+    playStats: Map<String, GameStat>,
     pagerState: PagerState,
     sfx: SoundFx,
     tilt: Boolean,
@@ -85,7 +85,6 @@ fun GameCarousel(
 ) {
     val scope = rememberCoroutineScope()
 
-    // Satu animasi "melayang" dipakai bersama oleh semua kartu
     val bob = rememberInfiniteTransition(label = "bob").animateFloat(
         initialValue = -1f,
         targetValue = 1f,
@@ -97,24 +96,25 @@ fun GameCarousel(
     )
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val cardHeight = maxHeight * 0.92f
-        val cardWidth = cardHeight * 0.78f
+        val cardHeight = (maxHeight * 0.94f).coerceAtLeast(180.dp)
+        val cardWidth = (cardHeight * 0.78f).coerceAtMost(maxWidth * 0.44f)
 
         HorizontalPager(
             state = pagerState,
             pageSize = PageSize.Fixed(cardWidth),
             contentPadding = PaddingValues(horizontal = (maxWidth - cardWidth) / 2),
-            pageSpacing = 10.dp,
+            pageSpacing = 12.dp,
             verticalAlignment = Alignment.CenterVertically,
             key = { games.getOrNull(it)?.packageName ?: it },
             modifier = Modifier.fillMaxSize(),
         ) { page ->
             val game = games.getOrNull(page) ?: return@HorizontalPager
+            val playedMs = playStats[game.packageName]?.total ?: 0L
 
             GameCard(
                 game = game,
+                playedMs = playedMs,
                 tilt = tilt,
-                // 0 = di tengah, negatif = kiri, positif = kanan
                 offset = { (page - pagerState.currentPage) - pagerState.currentPageOffsetFraction },
                 bob = { bob.value },
                 modifier = Modifier.fillMaxWidth().height(cardHeight),
@@ -136,6 +136,7 @@ fun GameCarousel(
 @Composable
 private fun GameCard(
     game: GameApp,
+    playedMs: Long,
     tilt: Boolean,
     offset: () -> Float,
     bob: () -> Float,
@@ -144,15 +145,15 @@ private fun GameCard(
     onLongPress: () -> Unit,
 ) {
     val s = LocalStrings.current
-    val shape = RoundedCornerShape(30.dp)
-    val iconShape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(28.dp)
+    val iconShape = RoundedCornerShape(20.dp)
     val density = LocalDensity.current.density
 
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val press = animateFloatAsState(
-        targetValue = if (pressed) 0.95f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = 500f),
         label = "press",
     )
 
@@ -161,13 +162,29 @@ private fun GameCard(
             .graphicsLayer {
                 val o = offset().coerceIn(-1.5f, 1.5f)
                 val d = o.absoluteValue.coerceAtMost(1f)
-                val scale = lerp(1f, 0.8f, d) * press.value
+                val scale = lerp(1f, 0.80f, d) * press.value
                 scaleX = scale
                 scaleY = scale
                 rotationY = if (tilt) o.coerceIn(-1f, 1f) * TILT_DEG else 0f
                 cameraDistance = 16f * density
-                alpha = lerp(1f, 0.55f, d)
-                translationY = bob() * (1f - d) * 5f * density // melayang halus
+                alpha = lerp(1f, 0.52f, d)
+                translationY = bob() * (1f - d) * 4.5f * density
+                shadowElevation = lerp(24f, 4f, d) * density
+                this.shape = shape
+                clip = false
+            }
+            .drawBehind {
+                val d = offset().absoluteValue.coerceAtMost(1f)
+                if (d < 0.7f) {
+                    val glowAlpha = (1f - d / 0.7f) * 0.42f
+                    drawRoundRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(game.accent.copy(alpha = glowAlpha), Color.Transparent),
+                            radius = size.maxDimension * 0.68f,
+                        ),
+                        size = size,
+                    )
+                }
             }
             .clip(shape)
             .background(game.accent)
@@ -178,7 +195,7 @@ private fun GameCard(
                 onClick = onClick,
             ),
     ) {
-        // Latar: logo di-zoom, bergeser pelan (parallax)
+        // Latar logo blur dengan efek parallax
         Image(
             bitmap = game.backdrop,
             contentDescription = null,
@@ -187,54 +204,85 @@ private fun GameCard(
             colorFilter = Vivid,
             modifier = Modifier.fillMaxSize().graphicsLayer {
                 val shift = offset().coerceIn(-1f, 1f)
-                scaleX = 1.3f
-                scaleY = 1.3f
+                scaleX = 1.32f
+                scaleY = 1.32f
                 translationX = -shift * size.width * 0.12f
             },
         )
+        // Vignette bawah untuk kontras tinggi
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0f),
-                    0.5f to Color.Black.copy(alpha = 0.15f),
-                    1f to Color.Black.copy(alpha = 0.78f),
+                    0f to Color.Black.copy(alpha = 0.08f),
+                    0.45f to Color.Black.copy(alpha = 0.18f),
+                    1f to Color.Black.copy(alpha = 0.84f),
                 ),
             ),
         )
+        // Sheen kaca atas
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = 0.16f),
-                    0.4f to Color.Transparent,
+                    0f to Color.White.copy(alpha = 0.18f),
+                    0.36f to Color.Transparent,
                 ),
             ),
         )
+        // Border kaca reflektif
         Box(
             Modifier.fillMaxSize().border(
-                1.dp,
-                Brush.linearGradient(listOf(Color.White.copy(alpha = 0.5f), Color.White.copy(alpha = 0.04f))),
+                1.2.dp,
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.58f),
+                        game.accent.copy(alpha = 0.35f),
+                        Color.White.copy(alpha = 0.08f),
+                    ),
+                ),
                 shape,
             ),
         )
 
+        // Badge durasi bermain di pojok kanan atas
+        val badgeText = if (playedMs > 0L) s.durationShort(playedMs) else null
+        if (badgeText != null) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 12.dp, end = 12.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.42f))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    text = badgeText,
+                    color = Color.White.copy(alpha = 0.92f),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.4.sp,
+                )
+            }
+        }
+
         Column(
-            Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 18.dp),
+            Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Box(
-                Modifier.size(96.dp).drawBehind {
+                Modifier.size(88.dp).drawBehind {
                     val r = size.width * 0.95f
                     drawCircle(
                         brush = Brush.radialGradient(
-                            listOf(game.accent.copy(alpha = 0.75f), Color.Transparent),
+                            listOf(game.accent.copy(alpha = 0.80f), Color.Transparent),
                             radius = r,
                         ),
                         radius = r,
                     )
                     drawCircle(
-                        color = Color.White.copy(alpha = 0.22f),
-                        radius = size.width * 0.62f,
+                        color = Color.White.copy(alpha = 0.24f),
+                        radius = size.width * 0.60f,
                         style = Stroke(width = 1.dp.toPx()),
                     )
                 },
@@ -244,10 +292,10 @@ private fun GameCard(
                     bitmap = game.icon,
                     contentDescription = game.label,
                     modifier = Modifier
-                        .size(80.dp)
-                        .shadow(10.dp, iconShape)
+                        .size(72.dp)
+                        .shadow(12.dp, iconShape)
                         .clip(iconShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.4f), iconShape),
+                        .border(1.2.dp, Color.White.copy(alpha = 0.48f), iconShape),
                 )
             }
 
@@ -255,21 +303,35 @@ private fun GameCard(
                 Text(
                     text = game.label,
                     color = Color.White,
-                    fontSize = 20.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.Black,
                     textAlign = TextAlign.Center,
+                    lineHeight = 21.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(Color.White))
-                    Spacer(Modifier.width(6.dp))
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .border(0.6.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(50))
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(lerpColor(game.accent, Color.White, 0.55f)),
+                    )
+                    Spacer(Modifier.width(5.dp))
                     Text(
                         text = game.genre,
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 11.sp,
-                        letterSpacing = 0.8.sp,
+                        color = Color.White.copy(alpha = 0.92f),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.6.sp,
                     )
                 }
             }
@@ -281,17 +343,19 @@ private fun GameCard(
 
 @Composable
 private fun PlayButton(accent: Color, label: String) {
-    val ink = lerpColor(accent, Color.Black, 0.5f)
+    val ink = lerpColor(accent, Color.Black, 0.55f)
+    val tint = lerpColor(accent, Color.White, 0.84f)
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(50))
-            .background(Color.White)
-            .padding(vertical = 11.dp),
+            .background(Brush.horizontalGradient(listOf(Color.White, tint, Color.White)))
+            .border(1.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(50))
+            .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Canvas(Modifier.size(11.dp)) {
+        Canvas(Modifier.size(10.dp)) {
             val p = Path().apply {
                 moveTo(0f, 0f)
                 lineTo(size.width, size.height / 2f)
@@ -300,7 +364,7 @@ private fun PlayButton(accent: Color, label: String) {
             }
             drawPath(p, ink)
         }
-        Spacer(Modifier.width(8.dp))
-        Text(label, color = ink, fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 2.sp)
+        Spacer(Modifier.width(7.dp))
+        Text(label, color = ink, fontWeight = FontWeight.Black, fontSize = 12.5.sp, letterSpacing = 2.sp)
     }
 }

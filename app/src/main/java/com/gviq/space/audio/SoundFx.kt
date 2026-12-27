@@ -8,44 +8,48 @@ import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import com.gviq.space.R
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Suara (file di res/raw, sudah dipotong dan diseimbangkan volumenya):
- *  SELECT / SWIPE -> sfx_select : memilih game (tap kartu samping / geser)
- *  ENTER          -> sfx_enter  : masuk halaman pilih game, setelah animasi loading
- *  LAUNCH         -> sfx_launch : tombol MULAI
+ * Empat efek suara stereo 48kHz terpisah di `res/raw`:
+ *  - ENTER  -> sfx_enter  : selesai loading / masuk ke beranda
+ *  - CLICK  -> sfx_click  : klik tombol, tab, toggle, chip, atau kartu samping
+ *  - SWIPE  -> sfx_swipe  : geser carousel game
+ *  - LAUNCH -> sfx_launch : tombol MULAI (memasuki game)
  */
-enum class Sfx { SELECT, SWIPE, ENTER, LAUNCH }
+enum class Sfx { ENTER, CLICK, SWIPE, LAUNCH }
 
 class SoundFx(context: Context) {
 
     private val appContext = context.applicationContext
     private val audio = appContext.getSystemService(AudioManager::class.java)
     private val pool: SoundPool = SoundPool.Builder()
-        .setMaxStreams(5)
+        .setMaxStreams(6)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_GAME)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
+                .build(),
         )
         .build()
 
     private val ids = ConcurrentHashMap<Sfx, Int>()
     private val loaded = ConcurrentHashMap.newKeySet<Int>()
 
-    // Jika suara diminta sebelum selesai dimuat, mainkan begitu siap (maksimal PENDING_MS)
     @Volatile private var pendingEffect: Sfx? = null
     @Volatile private var pendingAt = 0L
 
-    private var lastSelectAt = 0L
+    private var lastClickAt = 0L
     private var lastSwipeAt = 0L
 
-    /** Dimatikan dari Pengaturan › Efek suara. */
+    /** Dimatikan dari Pengaturan › Audio. */
     @Volatile var enabled = true
+
+    /** Volume 0.0f..1.0f dari slider Volume Efek Suara di Pengaturan. */
+    @Volatile var volume = 0.85f
 
     init {
         pool.setOnLoadCompleteListener { _, id, status ->
@@ -60,30 +64,30 @@ class SoundFx(context: Context) {
                 }
             }
         }
-        val select = pool.load(appContext, R.raw.sfx_select, 1)
-        ids[Sfx.SELECT] = select
-        ids[Sfx.SWIPE] = select
-        ids[Sfx.ENTER] = pool.load(appContext, R.raw.sfx_enter, 1)
-        ids[Sfx.LAUNCH] = pool.load(appContext, R.raw.sfx_launch, 1)
+        ids[Sfx.ENTER] = pool.load(appContext, R.raw.sfx_enter, 2)
+        ids[Sfx.CLICK] = pool.load(appContext, R.raw.sfx_click, 1)
+        ids[Sfx.SWIPE] = pool.load(appContext, R.raw.sfx_swipe, 1)
+        ids[Sfx.LAUNCH] = pool.load(appContext, R.raw.sfx_launch, 3)
     }
 
-    fun play(effect: Sfx) {
-        if (!enabled) return
-        // Mengikuti mode dering: HP silent/getar = tidak berbunyi
-        if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+    fun play(effect: Sfx, preview: Boolean = false) {
+        if (!enabled && !preview) return
+        // Ikuti mode dering HP (kecuali saat pengguna sengaja mengetuk tombol Tes SFX)
+        if (!preview && audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
         val now = SystemClock.uptimeMillis()
 
-        when (effect) {
-            Sfx.SELECT -> {
-                if (now - lastSelectAt < SELECT_GAP_MS) return
-                lastSelectAt = now
+        if (!preview) {
+            when (effect) {
+                Sfx.CLICK -> {
+                    if (now - lastClickAt < CLICK_GAP_MS) return
+                    lastClickAt = now
+                }
+                Sfx.SWIPE -> {
+                    if (now - lastSwipeAt < SWIPE_GAP_MS || now - lastClickAt < TAP_SUPPRESS_MS) return
+                    lastSwipeAt = now
+                }
+                else -> Unit
             }
-            Sfx.SWIPE -> {
-                // Geseran cepat jangan menumpuk, dan jangan bunyi dobel setelah tap kartu
-                if (now - lastSwipeAt < SWIPE_GAP_MS || now - lastSelectAt < TAP_SUPPRESS_MS) return
-                lastSwipeAt = now
-            }
-            else -> Unit
         }
 
         val id = ids[effect] ?: return
@@ -97,19 +101,31 @@ class SoundFx(context: Context) {
 
     private fun start(effect: Sfx) {
         val id = ids[effect] ?: return
-        pool.play(id, VOLUME, VOLUME, 1, 0, 1f)
+        val gain = when (effect) {
+            Sfx.ENTER -> volume * 0.90f
+            Sfx.CLICK -> volume * 0.78f
+            Sfx.SWIPE -> volume * 0.82f
+            Sfx.LAUNCH -> volume
+        }.coerceIn(0f, 1f)
+        val priority = when (effect) {
+            Sfx.LAUNCH -> 3
+            Sfx.ENTER -> 2
+            else -> 1
+        }
+        pool.play(id, gain, gain, priority, 0, 1f)
     }
 
     fun release() = pool.release()
 
     private companion object {
-        const val VOLUME = 0.9f            // 0.0 - 1.0, turunkan jika terlalu keras
-        const val SELECT_GAP_MS = 120L     // jeda minimal antar tap kartu
-        const val SWIPE_GAP_MS = 80L       // jeda minimal antar suara geser
-        const val TAP_SUPPRESS_MS = 700L   // setelah tap, suara geser otomatis ditahan
-        const val PENDING_MS = 1_500L
+        const val CLICK_GAP_MS = 55L       // responsif untuk ketukan cepat
+        const val SWIPE_GAP_MS = 85L       // geseran cepat tidak menumpuk
+        const val TAP_SUPPRESS_MS = 450L   // cegah suara dobel sesudah klik kartu samping
+        const val PENDING_MS = 1_800L
     }
 }
+
+val LocalSoundFx = staticCompositionLocalOf<SoundFx?> { null }
 
 @Composable
 fun rememberSoundFx(): SoundFx {

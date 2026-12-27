@@ -46,6 +46,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.gviq.space.audio.LocalSoundFx
 import com.gviq.space.audio.rememberSoundFx
 import com.gviq.space.i18n.LocalStrings
 import com.gviq.space.i18n.Strings
@@ -84,7 +85,17 @@ class MainActivity : ComponentActivity() {
         hideSystemBars()
 
         setContent {
-            GVIQSpaceTheme { AppRoot() }
+            GVIQSpaceTheme {
+                AppRoot(
+                    onKeepScreenOn = { keepOn ->
+                        if (keepOn) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                    },
+                )
+            }
         }
         addOnNewIntentListener { handleLaunchIntent(it) }
         if (savedInstanceState == null) handleLaunchIntent(intent)
@@ -92,8 +103,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        ActiveSession.finalizeStale(this)   // selesaikan sesi game yang tertinggal
-        ShortcutHelper.update(this)         // 3 game terlama dimainkan -> shortcut ikon
+        ActiveSession.finalizeStale(this)
+        ShortcutHelper.update(this)
     }
 
     override fun onResume() {
@@ -106,7 +117,6 @@ class MainActivity : ComponentActivity() {
         if (hasFocus) hideSystemBars()
     }
 
-    /** Mode full-screen imersif penuh untuk mobile (status bar & nav bar tersembunyi). */
     private fun hideSystemBars() {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior =
@@ -114,7 +124,6 @@ class MainActivity : ComponentActivity() {
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
-    // Controller: tombol dan stik ditangani sebelum Compose memprosesnya
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (ControllerInput.handleKey(this, event)) return true
         return super.dispatchKeyEvent(event)
@@ -125,7 +134,6 @@ class MainActivity : ComponentActivity() {
         return super.dispatchGenericMotionEvent(ev)
     }
 
-    /** Shortcut ikon app: langsung membuka game lewat alur GVIQ Space (overlay & durasi). */
     private fun handleLaunchIntent(i: Intent?) {
         val incoming = i ?: return
         if (incoming.action != ShortcutHelper.ACTION_LAUNCH_GAME) return
@@ -138,7 +146,10 @@ class MainActivity : ComponentActivity() {
 private enum class Page { HOME, STATS, SETTINGS, MANAGE }
 
 @Composable
-private fun AppRoot(vm: HomeViewModel = viewModel()) {
+private fun AppRoot(
+    onKeepScreenOn: (Boolean) -> Unit,
+    vm: HomeViewModel = viewModel(),
+) {
     val context = LocalContext.current
 
     val state by vm.uiState.collectAsStateWithLifecycle()
@@ -150,7 +161,11 @@ private fun AppRoot(vm: HomeViewModel = viewModel()) {
     val strings = remember(settings.language) { Strings(settings.language) }
 
     val sfx = rememberSoundFx()
-    SideEffect { sfx.enabled = settings.soundEnabled }
+    SideEffect {
+        sfx.enabled = settings.soundEnabled
+        sfx.volume = settings.soundVolume / 100f
+        onKeepScreenOn(settings.keepScreenOn)
+    }
 
     val controllerMonitor = remember { ControllerMonitor(context) }
     DisposableEffect(controllerMonitor) {
@@ -202,7 +217,10 @@ private fun AppRoot(vm: HomeViewModel = viewModel()) {
         page = if (page == Page.MANAGE) manageReturnPage else Page.HOME
     }
 
-    CompositionLocalProvider(LocalStrings provides strings) {
+    CompositionLocalProvider(
+        LocalStrings provides strings,
+        LocalSoundFx provides sfx,
+    ) {
         Surface(Modifier.fillMaxSize(), color = NavyDeep) {
             Crossfade(
                 targetState = if (splash) null else page,
@@ -239,11 +257,14 @@ private fun AppRoot(vm: HomeViewModel = viewModel()) {
                     Page.SETTINGS -> SettingsScreen(
                         settings = settings,
                         sysStats = sysStats,
+                        sfx = sfx,
                         onChange = { transform -> vm.updateSettings(transform) },
                         onManageGames = {
                             manageReturnPage = Page.SETTINGS
                             page = Page.MANAGE
                         },
+                        onClearStats = { vm.clearPlayStats() },
+                        onResetSettings = { vm.resetSettings() },
                         onBack = { page = Page.HOME },
                     )
                     Page.MANAGE -> ManageGamesScreen(
@@ -286,7 +307,6 @@ private fun AppRoot(vm: HomeViewModel = viewModel()) {
     }
 }
 
-/** Mendengarkan instal/hapus/perbarui aplikasi selama GVIQ Space terbuka. */
 @Composable
 private fun PackageChangeEffect(onChange: () -> Unit) {
     val context = LocalContext.current

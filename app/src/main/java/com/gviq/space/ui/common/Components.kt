@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -45,11 +47,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
+import com.gviq.space.audio.LocalSoundFx
+import com.gviq.space.audio.Sfx
 import com.gviq.space.i18n.LocalStrings
 import com.gviq.space.ui.theme.BlueLight
 import com.gviq.space.ui.theme.BlueMid
 import com.gviq.space.ui.theme.NavyDeep
 import com.gviq.space.ui.theme.TextSecondary
+import kotlin.math.roundToInt
 
 /** Latar statis premium dengan ambient glow halus untuk Pengaturan, Statistik, dan Kelola game. */
 @Composable
@@ -58,30 +63,36 @@ fun StaticBackground() {
         drawRect(Brush.verticalGradient(listOf(Color(0xFF071120), Color(0xFF0B1F3F), NavyDeep)))
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(BlueMid.copy(alpha = 0.16f), Color.Transparent),
-                center = Offset(size.width * 0.15f, size.height * 0.1f),
-                radius = size.maxDimension * 0.45f,
+                colors = listOf(BlueMid.copy(alpha = 0.18f), Color.Transparent),
+                center = Offset(size.width * 0.14f, size.height * 0.08f),
+                radius = size.maxDimension * 0.46f,
             ),
-            radius = size.maxDimension * 0.45f,
-            center = Offset(size.width * 0.15f, size.height * 0.1f),
+            radius = size.maxDimension * 0.46f,
+            center = Offset(size.width * 0.14f, size.height * 0.08f),
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(BlueLight.copy(alpha = 0.08f), Color.Transparent),
-                center = Offset(size.width * 0.88f, size.height * 0.9f),
+                colors = listOf(BlueLight.copy(alpha = 0.09f), Color.Transparent),
+                center = Offset(size.width * 0.88f, size.height * 0.92f),
                 radius = size.maxDimension * 0.42f,
             ),
             radius = size.maxDimension * 0.42f,
-            center = Offset(size.width * 0.88f, size.height * 0.9f),
+            center = Offset(size.width * 0.88f, size.height * 0.92f),
         )
     }
 }
 
 @Composable
-fun GlassIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun GlassIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    playClick: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val sfx = LocalSoundFx.current
     Box(
         modifier
-            .size(40.dp)
+            .size(38.dp)
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.08f))
             .border(
@@ -91,7 +102,10 @@ fun GlassIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, content:
                 ),
                 CircleShape,
             )
-            .clickable(onClick = onClick),
+            .clickable {
+                if (playClick) sfx?.play(Sfx.CLICK)
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) { content() }
 }
@@ -100,7 +114,7 @@ fun GlassIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, content:
 fun ScreenTopBar(title: String, onBack: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
     val s = LocalStrings.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GlassIconButton(onClick = onBack) {
@@ -108,14 +122,14 @@ fun ScreenTopBar(title: String, onBack: () -> Unit, trailing: (@Composable () ->
                 Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = s.back,
                 tint = Color.White,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(19.dp),
             )
         }
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Text(
             title,
             color = Color.White,
-            fontSize = 19.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.3.sp,
             modifier = Modifier.weight(1f),
@@ -129,10 +143,10 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text.uppercase(),
         color = BlueLight,
-        fontSize = 11.sp,
+        fontSize = 10.5.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = 1.6.sp,
-        modifier = modifier.padding(start = 6.dp, top = 16.dp, bottom = 6.dp),
+        letterSpacing = 1.5.sp,
+        modifier = modifier.padding(start = 4.dp, top = 12.dp, bottom = 5.dp),
     )
 }
 
@@ -185,24 +199,31 @@ fun ToggleRow(
     checked: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
+    val sfx = LocalSoundFx.current
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onChange(!checked) }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .clickable {
+                sfx?.play(Sfx.CLICK)
+                onChange(!checked)
+            }
+            .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+            Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             if (subtitle != null) {
                 Spacer(Modifier.height(1.dp))
-                Text(subtitle, color = TextSecondary, fontSize = 12.sp, lineHeight = 16.sp)
+                Text(subtitle, color = TextSecondary, fontSize = 11.5.sp, lineHeight = 15.sp)
             }
         }
         Spacer(Modifier.width(12.dp))
         Switch(
             checked = checked,
-            onCheckedChange = onChange,
+            onCheckedChange = {
+                sfx?.play(Sfx.CLICK)
+                onChange(it)
+            },
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = BlueMid,
@@ -215,7 +236,59 @@ fun ToggleRow(
 }
 
 @Composable
-fun ChipToggle(text: String, selected: Boolean, onClick: () -> Unit) {
+fun SliderRow(
+    title: String,
+    value: Int,
+    valueRange: IntRange,
+    unit: String = "%",
+    stepSize: Int = 5,
+    onValueChange: (Int) -> Unit,
+    onValueChangeFinished: (() -> Unit)? = null,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Text(
+                "$value$unit",
+                color = BlueLight,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(BlueLight.copy(alpha = 0.12f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { raw ->
+                val snapped = ((raw / stepSize).roundToInt() * stepSize)
+                    .coerceIn(valueRange.first, valueRange.last)
+                if (snapped != value) onValueChange(snapped)
+            },
+            onValueChangeFinished = onValueChangeFinished,
+            valueRange = valueRange.first.toFloat()..valueRange.last.toFloat(),
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = BlueLight,
+                inactiveTrackColor = Color.White.copy(alpha = 0.12f),
+            ),
+            modifier = Modifier.height(28.dp),
+        )
+    }
+}
+
+@Composable
+fun ChipToggle(
+    text: String,
+    selected: Boolean,
+    playClick: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val sfx = LocalSoundFx.current
     val shape = RoundedCornerShape(50)
     val fill = if (selected) {
         Brush.horizontalGradient(listOf(BlueMid, BlueLight.copy(alpha = 0.85f)))
@@ -225,7 +298,7 @@ fun ChipToggle(text: String, selected: Boolean, onClick: () -> Unit) {
     Text(
         text = text,
         color = if (selected) Color.White else TextSecondary,
-        fontSize = 12.5.sp,
+        fontSize = 12.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         modifier = Modifier
             .clip(shape)
@@ -235,22 +308,24 @@ fun ChipToggle(text: String, selected: Boolean, onClick: () -> Unit) {
                 if (selected) BlueLight.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.08f),
                 shape,
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .clickable {
+                if (playClick) sfx?.play(Sfx.CLICK)
+                onClick()
+            }
+            .padding(horizontal = 13.dp, vertical = 6.dp),
     )
 }
 
 @Composable
 fun SegmentRow(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     Row(
-        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         options.forEachIndexed { i, label -> ChipToggle(label, i == selected) { onSelect(i) } }
     }
 }
 
-/** Ikon aplikasi dimuat saat baris terlihat saja, supaya hemat RAM. */
 @Composable
 fun AppIcon(packageName: String, size: Dp, modifier: Modifier = Modifier) {
     val context = LocalContext.current

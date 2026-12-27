@@ -26,6 +26,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.gviq.space.R
 import com.gviq.space.data.OverlayItem
+import com.gviq.space.data.OverlayScale
 import com.gviq.space.data.Prefs
 import com.gviq.space.i18n.Strings
 import java.util.Locale
@@ -35,6 +36,7 @@ import kotlin.math.roundToInt
 data class OverlayData(
     val tempC: Float?,
     val tempSource: String,
+    val tempWarningC: Int,
     val gpu: Int?,
     val gpuClockMhz: Int?,
     val fps: Int?,
@@ -47,10 +49,7 @@ data class OverlayData(
 
 /**
  * Overlay performa bergaya GVIQ Space (View biasa, sangat ringan & akurat).
- * - Default di tengah atas, menghormati display cutout.
- * - Bisa digeser bebas; saat dilepas, menempel mulus ke tengah atas atau tengah bawah.
- * - Warna indikator dinamis untuk SUHU, FPS, dan GPU.
- * - Tombol "−" menciutkan overlay jadi ikon kecil; ketuk untuk membuka kembali.
+ * Mendukung kustomisasi transparansi, ukuran (Ringkas/Normal/Besar), dan ambang suhu panas.
  */
 class OverlayController(private val context: Context, private val prefs: Prefs) {
 
@@ -61,6 +60,7 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
     private var root: FrameLayout? = null
     private var pill: LinearLayout? = null
     private var mini: ImageView? = null
+    private var pillBg: GradientDrawable? = null
     private val itemViews = LinkedHashMap<OverlayItem, TextView>()
     private lateinit var params: WindowManager.LayoutParams
 
@@ -73,8 +73,18 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
     private var startY = 0
     private var animator: ValueAnimator? = null
     private var lastData: OverlayData? = null
+    private var lastOverheat = false
 
-    private fun dp(v: Int): Int = (v * density).roundToInt()
+    private fun dp(v: Float): Int = (v * density).roundToInt()
+
+    private fun bgColor(opacityPct: Int, overheat: Boolean): Int {
+        val alpha = (opacityPct.coerceIn(40, 100) * 255 / 100)
+        val rgb = if (overheat) 0x2E0E14 else 0x071222
+        return (alpha shl 24) or rgb
+    }
+
+    private fun strokeColor(overheat: Boolean): Int =
+        if (overheat) Color.parseColor("#CCFF5252") else Color.parseColor("#4D4FC3F7")
 
     private val touchListener = View.OnTouchListener { _, ev -> onTouch(ev) }
 
@@ -93,16 +103,18 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
         collapsed = settings.overlayCollapsed
 
         val container = FrameLayout(context)
-        val pillView = buildPill(settings.overlayItems)
+        val pillView = buildPill(settings.overlayItems, settings.overlayOpacity, settings.overlayScale)
+        val miniSize = dp(38f * settings.overlayScale.factor)
+        val miniPad = dp(9f * settings.overlayScale.factor)
         val miniView = ImageView(context).apply {
             setImageResource(R.drawable.ic_overlay_bolt)
-            setPadding(dp(9), dp(9), dp(9), dp(9))
+            setPadding(miniPad, miniPad, miniPad, miniPad)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#E6071222"))
-                setStroke(dp(1), Color.parseColor("#774FC3F7"))
+                setColor(bgColor(settings.overlayOpacity, false))
+                setStroke(dp(1f), Color.parseColor("#774FC3F7"))
             }
-            layoutParams = FrameLayout.LayoutParams(dp(38), dp(38))
+            layoutParams = FrameLayout.LayoutParams(miniSize, miniSize)
         }
 
         container.addView(pillView)
@@ -143,7 +155,6 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
         }
     }
 
-    /** Bangun ulang isi pill ketika pengguna mengubah item overlay saat service aktif. */
     fun rebuild() {
         val container = root ?: run {
             show()
@@ -152,7 +163,7 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
         val settings = prefs.settings.value
         strings = Strings(settings.language)
         pill?.let { container.removeView(it) }
-        val newPill = buildPill(settings.overlayItems)
+        val newPill = buildPill(settings.overlayItems, settings.overlayOpacity, settings.overlayScale)
         container.addView(newPill, 0)
         pill = newPill
         applyCollapsed()
@@ -160,21 +171,31 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
         container.post { place(animated = false, byCenter = false) }
     }
 
-    private fun buildPill(items: Set<OverlayItem>): LinearLayout {
+    private fun buildPill(
+        items: Set<OverlayItem>,
+        opacityPct: Int,
+        scale: OverlayScale,
+    ): LinearLayout {
+        val f = scale.factor
+        val bg = GradientDrawable().apply {
+            cornerRadius = dp(20f * f).toFloat()
+            setColor(bgColor(opacityPct, lastOverheat))
+            setStroke(dp(1f), strokeColor(lastOverheat))
+        }
+        pillBg = bg
+
         val pillView = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(11), dp(5), dp(5), dp(5))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(20).toFloat()
-                setColor(Color.parseColor("#E8071222"))
-                setStroke(dp(1), Color.parseColor("#4D4FC3F7"))
-            }
+            setPadding(dp(11f * f), dp(5f * f), dp(5f * f), dp(5f * f))
+            background = bg
         }
 
         val bolt = ImageView(context).apply {
             setImageResource(R.drawable.ic_overlay_bolt)
-            layoutParams = LinearLayout.LayoutParams(dp(15), dp(15)).apply { marginEnd = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(dp(15f * f), dp(15f * f)).apply {
+                marginEnd = dp(8f * f)
+            }
         }
         pillView.addView(bolt)
 
@@ -184,34 +205,36 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
             if (idx > 0) {
                 val sep = View(context).apply {
                     setBackgroundColor(Color.parseColor("#2EFFFFFF"))
-                    layoutParams = LinearLayout.LayoutParams(dp(1), dp(11)).apply {
-                        marginEnd = dp(8)
+                    layoutParams = LinearLayout.LayoutParams(dp(1f), dp(11f * f)).apply {
+                        marginEnd = dp(8f * f)
                     }
                 }
                 pillView.addView(sep)
             }
             val tv = TextView(context).apply {
                 setTextColor(Color.WHITE)
-                textSize = 11.5f
+                textSize = 11.5f * f
                 setSingleLine(true)
                 letterSpacing = 0.02f
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                ).apply { marginEnd = dp(8) }
+                ).apply { marginEnd = dp(8f * f) }
             }
             itemViews[item] = tv
             pillView.addView(tv)
         }
 
+        val hideSize = dp(24f * f)
+        val hidePad = dp(5f * f)
         val hideButton = ImageView(context).apply {
             setImageResource(R.drawable.ic_overlay_minimize)
-            setPadding(dp(5), dp(5), dp(5), dp(5))
+            setPadding(hidePad, hidePad, hidePad, hidePad)
             contentDescription = strings.overlayHide
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#1FFFFFFF"))
             }
-            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+            layoutParams = LinearLayout.LayoutParams(hideSize, hideSize)
             setOnClickListener { setCollapsed(true) }
         }
         pillView.addView(hideButton)
@@ -229,6 +252,7 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
         root = null
         pill = null
         mini = null
+        pillBg = null
         itemViews.clear()
     }
 
@@ -242,8 +266,20 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
         lastData = d
         if (root == null) return
 
+        val overheat = d.tempWarningC > 0 && d.tempC != null && d.tempC >= d.tempWarningC
+        if (overheat != lastOverheat) {
+            lastOverheat = overheat
+            val opacity = prefs.settings.value.overlayOpacity
+            pillBg?.setColor(bgColor(opacity, overheat))
+            pillBg?.setStroke(dp(if (overheat) 1.5f else 1f), strokeColor(overheat))
+        }
+
         val tempText = d.tempC?.let { "${it.roundToInt()}°" } ?: "—"
-        itemViews[OverlayItem.TEMP]?.text = labelValue(d.tempSource, tempText, tempColor(d.tempC))
+        itemViews[OverlayItem.TEMP]?.text = labelValue(
+            d.tempSource,
+            tempText,
+            tempColor(d.tempC, d.tempWarningC),
+        )
 
         val fpsText = d.fps?.toString() ?: "—"
         itemViews[OverlayItem.FPS]?.text = labelValue("FPS", fpsText, fpsColor(d.fps, d.refreshHz))
@@ -274,13 +310,14 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
         itemViews[OverlayItem.CLOCK]?.text = d.clock
     }
 
-    // ---- pewarnaan status akurat ----
-
-    private fun tempColor(c: Float?): Int = when {
-        c == null -> Color.WHITE
-        c >= 45f -> Color.parseColor("#FF5252")
-        c >= 40f -> Color.parseColor("#FFB74D")
-        else -> Color.parseColor("#69F0AE")
+    private fun tempColor(c: Float?, warningC: Int): Int {
+        if (c == null) return Color.WHITE
+        val warn = if (warningC > 0) warningC.toFloat() else 45f
+        return when {
+            c >= warn -> Color.parseColor("#FF5252")
+            c >= (warn - 4f) -> Color.parseColor("#FFB74D")
+            else -> Color.parseColor("#69F0AE")
+        }
     }
 
     private fun fpsColor(fps: Int?, refreshHz: Int): Int {
@@ -324,8 +361,6 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
         pill?.visibility = if (collapsed) View.GONE else View.VISIBLE
         mini?.visibility = if (collapsed) View.VISIBLE else View.GONE
     }
-
-    // ---- sentuhan dan posisi ----
 
     private fun onTouch(ev: MotionEvent): Boolean {
         val r = root ?: return false
@@ -377,7 +412,7 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
         )
         val w = if (r.width > 0) r.width else r.measuredWidth
         val h = if (r.height > 0) r.height else r.measuredHeight
-        val margin = dp(8)
+        val margin = dp(8f)
 
         val topY = insets.top + margin
         val bottomY = maxOf(topY, bounds.height() - h - insets.bottom - margin)

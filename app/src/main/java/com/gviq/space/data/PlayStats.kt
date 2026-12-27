@@ -43,6 +43,12 @@ class PlayStats private constructor(context: Context) {
         save()
     }
 
+    @Synchronized
+    fun clear() {
+        _data.value = emptyMap()
+        sp.edit().remove("data").apply()
+    }
+
     private fun save() {
         val root = JSONObject()
         for ((pkg, st) in _data.value) {

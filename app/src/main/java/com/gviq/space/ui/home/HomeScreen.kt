@@ -188,9 +188,13 @@ fun HomeScreen(
             Header(
                 stats = stats,
                 showStats = settings.headerStats,
+                tempWarningC = settings.tempWarningC,
                 controller = controller,
                 onOpenStats = onOpenStats,
-                onController = { showController = true },
+                onController = {
+                    sfx.play(Sfx.CLICK)
+                    showController = true
+                },
             )
 
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -336,6 +340,7 @@ fun HomeScreen(
 private fun Header(
     stats: SystemStats,
     showStats: Boolean,
+    tempWarningC: Int,
     controller: ControllerInfo?,
     onOpenStats: () -> Unit,
     onController: () -> Unit,
@@ -378,7 +383,7 @@ private fun Header(
                 StatChip(
                     label = stats.tempSource,
                     value = if (temp != null) "${temp.roundToInt()}°C" else "—",
-                    dot = temp?.let { tempColor(it) },
+                    dot = temp?.let { tempColor(it, tempWarningC) },
                 )
 
                 stats.ramFreeGb?.let { free ->
@@ -408,10 +413,13 @@ private fun Header(
     }
 }
 
-private fun tempColor(celsius: Float): Color = when {
-    celsius >= 45f -> Color(0xFFFF5252)
-    celsius >= 40f -> Color(0xFFFFB74D)
-    else -> Color(0xFF69F0AE)
+private fun tempColor(celsius: Float, warningC: Int): Color {
+    val warn = if (warningC > 0) warningC.toFloat() else 45f
+    return when {
+        celsius >= warn -> Color(0xFFFF5252)
+        celsius >= warn - 4f -> Color(0xFFFFB74D)
+        else -> Color(0xFF69F0AE)
+    }
 }
 
 private fun gpuColor(percent: Int): Color = when {

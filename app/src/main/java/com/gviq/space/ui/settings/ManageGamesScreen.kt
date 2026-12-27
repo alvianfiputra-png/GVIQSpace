@@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gviq.space.audio.LocalSoundFx
+import com.gviq.space.audio.Sfx
 import com.gviq.space.data.AppItem
 import com.gviq.space.data.AppSettings
 import com.gviq.space.data.isVisible
@@ -144,13 +146,17 @@ private fun SearchField(
                         inner()
                     }
                     if (value.isNotEmpty()) {
+                        val sfx = LocalSoundFx.current
                         Icon(
                             Icons.Filled.Close,
                             contentDescription = clearLabel,
                             tint = TextSecondary,
                             modifier = Modifier
                                 .size(18.dp)
-                                .clickable { onValueChange("") },
+                                .clickable {
+                                    sfx?.play(Sfx.CLICK)
+                                    onValueChange("")
+                                },
                         )
                     }
                 }
@@ -167,6 +173,7 @@ private fun AppRow(
     badgeColor: Color,
     onToggle: (Boolean) -> Unit,
 ) {
+    val sfx = LocalSoundFx.current
     val shape = RoundedCornerShape(14.dp)
     Row(
         Modifier
@@ -179,7 +186,10 @@ private fun AppRow(
                 if (visible) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.05f),
                 shape,
             )
-            .clickable { onToggle(!visible) }
+            .clickable {
+                sfx?.play(Sfx.CLICK)
+                onToggle(!visible)
+            }
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -221,7 +231,10 @@ private fun AppRow(
         Spacer(Modifier.width(10.dp))
         Switch(
             checked = visible,
-            onCheckedChange = onToggle,
+            onCheckedChange = {
+                sfx?.play(Sfx.CLICK)
+                onToggle(it)
+            },
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = BlueMid,

@@ -122,7 +122,7 @@ fun GameCarousel(
                     if (page == pagerState.currentPage) {
                         onLaunch(game.packageName)
                     } else {
-                        sfx.play(Sfx.SELECT)
+                        sfx.play(Sfx.CLICK)
                         scope.launch { pagerState.animateScrollToPage(page) }
                     }
                 },

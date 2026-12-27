@@ -18,10 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,9 +43,9 @@ import com.gviq.space.data.GameStat
 import com.gviq.space.i18n.LocalStrings
 import com.gviq.space.system.Permissions
 import com.gviq.space.ui.common.AppIcon
+import com.gviq.space.ui.common.ChipToggle
 import com.gviq.space.ui.common.GlassCard
 import com.gviq.space.ui.common.ScreenTopBar
-import com.gviq.space.ui.common.SegmentRow
 import com.gviq.space.ui.common.StaticBackground
 import com.gviq.space.ui.theme.BlueLight
 import com.gviq.space.ui.theme.BlueMid
@@ -55,7 +53,7 @@ import com.gviq.space.ui.theme.TextSecondary
 import java.time.LocalDate
 import java.time.format.TextStyle as DayStyle
 
-private data class StatRow(val pkg: String, val ms: Long, val sessions: Int, val last: Long)
+private data class SimpleStatRow(val pkg: String, val ms: Long)
 
 @Composable
 fun StatsScreen(
@@ -77,103 +75,127 @@ fun StatsScreen(
         stats.values.fold(0L) { acc, st -> acc + (st.days[today - 6 + i]?.ms ?: 0L) }
     }
     val dayLabels = (0..6).map { i ->
-        LocalDate.now().minusDays((6 - i).toLong()).dayOfWeek.getDisplayName(DayStyle.SHORT, s.locale)
+        LocalDate.now().minusDays((6 - i).toLong())
+            .dayOfWeek.getDisplayName(DayStyle.NARROW, s.locale)
     }
 
     val rows = remember(stats, range) {
         stats.map { (pkg, st) ->
-            if (range == 0) {
-                val inRange = (0..6).map { i -> st.days[today - 6 + i] }
-                StatRow(
-                    pkg,
-                    inRange.fold(0L) { acc, d -> acc + (d?.ms ?: 0L) },
-                    inRange.fold(0) { acc, d -> acc + (d?.sessions ?: 0) },
-                    st.last,
-                )
+            val ms = if (range == 0) {
+                (0..6).fold(0L) { acc, i -> acc + (st.days[today - 6 + i]?.ms ?: 0L) }
             } else {
-                StatRow(pkg, st.total, st.sessions, st.last)
+                st.total
             }
+            SimpleStatRow(pkg, ms)
         }.filter { it.ms > 0L }.sortedByDescending { it.ms }
     }
     val totalMs = rows.fold(0L) { acc, r -> acc + r.ms }
-    val totalSessions = rows.fold(0) { acc, r -> acc + r.sessions }
-    val topName = rows.firstOrNull()?.let { labels[it.pkg] ?: it.pkg } ?: "—"
+    val totalSessions = remember(stats, range) {
+        stats.values.fold(0) { acc, st ->
+            acc + if (range == 0) {
+                (0..6).fold(0) { dAcc, i -> dAcc + (st.days[today - 6 + i]?.sessions ?: 0) }
+            } else {
+                st.sessions
+            }
+        }
+    }
     val maxMs = (rows.firstOrNull()?.ms ?: 1L).coerceAtLeast(1L)
 
     Box(Modifier.fillMaxSize()) {
         StaticBackground()
         Column(Modifier.fillMaxSize().displayCutoutPadding()) {
-            ScreenTopBar(s.statsTitle, onBack)
+            // Top bar bersih dengan filter langsung di sisi kanan
+            ScreenTopBar(
+                title = s.statsTitle,
+                onBack = onBack,
+                trailing = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ChipToggle(s.range7, range == 0) { range = 0 }
+                        ChipToggle(s.rangeAll, range == 1) { range = 1 }
+                    }
+                },
+            )
 
             Row(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    .padding(start = 22.dp, end = 22.dp, top = 4.dp, bottom = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                // ---- kiri: ringkasan dan grafik ----
+                // ---- Kiri: ringkas & minimalis (Total + Sesi + 7 bar kecil) ----
                 Column(
-                    Modifier
-                        .weight(0.43f)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState()),
+                    Modifier.weight(0.36f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    SegmentRow(listOf(s.range7, s.rangeAll), range) { range = it }
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SummaryCard(s.totalTime, s.duration(totalMs), Modifier.weight(1f))
-                        SummaryCard(s.sessionsLabel, totalSessions.toString(), Modifier.weight(1f))
+                    GlassCard {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Text(s.totalTime.uppercase(), color = TextSecondary, fontSize = 10.5.sp, letterSpacing = 1.2.sp)
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                s.duration(totalMs),
+                                color = Color.White,
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.Black,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "$totalSessions ${s.sessionsLabel.lowercase()}",
+                                color = BlueLight,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    SummaryCard(s.topGame, topName, Modifier.fillMaxWidth(), accent = true)
-                    Spacer(Modifier.height(10.dp))
-                    GlassCard(Modifier.padding(bottom = 12.dp)) {
+
+                    GlassCard {
                         Text(
                             s.last7Days.uppercase(),
-                            color = BlueLight,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.2.sp,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            color = TextSecondary,
+                            fontSize = 10.sp,
+                            letterSpacing = 1.1.sp,
+                            modifier = Modifier.padding(start = 14.dp, top = 8.dp, bottom = 4.dp),
                         )
-                        WeekChart(dayTotals, dayLabels)
+                        MinimalWeekChart(dayTotals, dayLabels)
                     }
+
                     if (!usageOk) {
                         Text(
                             s.statsNote,
                             color = Color(0xFFFFB74D),
                             fontSize = 11.sp,
-                            modifier = Modifier.padding(bottom = 12.dp),
+                            modifier = Modifier.padding(horizontal = 4.dp),
                         )
                     }
                 }
 
-                // ---- kanan: daftar game ----
-                Box(Modifier.weight(0.57f).fillMaxHeight()) {
+                // ---- Kanan: daftar game bersih & mudah dibaca ----
+                Box(Modifier.weight(0.64f).fillMaxHeight()) {
                     if (rows.isEmpty()) {
-                        GlassCard(Modifier.align(Alignment.Center).padding(horizontal = 16.dp)) {
-                            Text(
-                                s.noStats,
-                                color = TextSecondary,
-                                fontSize = 13.5.sp,
-                                modifier = Modifier.padding(20.dp),
-                            )
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color.White.copy(alpha = 0.04f))
+                                .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(18.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(s.noStats, color = TextSecondary, fontSize = 14.sp)
                         }
                     } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(bottom = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            itemsIndexed(rows, key = { _, it -> it.pkg }) { index, row ->
-                                GameRow(
-                                    rank = index + 1,
-                                    name = labels[row.pkg] ?: row.pkg,
-                                    pkg = row.pkg,
-                                    duration = s.duration(row.ms),
-                                    detail = s.sessionsCount(row.sessions) + " · " + s.ago(row.last),
-                                    fraction = row.ms.toFloat() / maxMs,
-                                )
+                        GlassCard(Modifier.fillMaxSize()) {
+                            LazyColumn(
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                items(rows, key = { it.pkg }) { row ->
+                                    SimpleGameRow(
+                                        name = labels[row.pkg] ?: row.pkg,
+                                        pkg = row.pkg,
+                                        duration = s.duration(row.ms),
+                                        fraction = row.ms.toFloat() / maxMs,
+                                    )
+                                }
                             }
                         }
                     }
@@ -184,50 +206,21 @@ fun StatsScreen(
 }
 
 @Composable
-private fun SummaryCard(title: String, value: String, modifier: Modifier, accent: Boolean = false) {
-    val shape = RoundedCornerShape(16.dp)
-    Column(
-        modifier
-            .clip(shape)
-            .background(
-                if (accent) BlueMid.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.055f),
-            )
-            .border(
-                1.dp,
-                if (accent) BlueLight.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.10f),
-                shape,
-            )
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-    ) {
-        Text(title, color = TextSecondary, fontSize = 10.5.sp)
-        Spacer(Modifier.height(1.dp))
-        Text(
-            value,
-            color = if (accent) BlueLight else Color.White,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun WeekChart(values: List<Long>, labels: List<String>) {
+private fun MinimalWeekChart(values: List<Long>, labels: List<String>) {
     val maxValue = (values.maxOrNull() ?: 0L).coerceAtLeast(1L)
     val lastIdx = values.lastIndex
     Row(
         Modifier
             .fillMaxWidth()
-            .height(104.dp)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .height(92.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
         values.forEachIndexed { i, v ->
             val isToday = i == lastIdx
-            val targetH = maxOf(4.dp, 68.dp * (v.toFloat() / maxValue))
-            val barH by animateDpAsState(targetH, tween(350), label = "bar$i")
+            val targetH = if (v <= 0L) 3.dp else maxOf(6.dp, 58.dp * (v.toFloat() / maxValue))
+            val barH by animateDpAsState(targetH, tween(320), label = "bar$i")
             Column(
                 Modifier.weight(1f).fillMaxHeight(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -237,23 +230,19 @@ private fun WeekChart(values: List<Long>, labels: List<String>) {
                     Modifier
                         .fillMaxWidth()
                         .height(barH)
-                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
+                        .clip(RoundedCornerShape(50))
                         .background(
-                            if (v <= 0L) {
-                                Brush.verticalGradient(
-                                    listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.06f)),
-                                )
-                            } else if (isToday) {
-                                Brush.verticalGradient(listOf(Color.White, BlueLight))
-                            } else {
-                                Brush.verticalGradient(listOf(BlueLight.copy(alpha = 0.85f), BlueMid))
+                            when {
+                                v <= 0L -> Color.White.copy(alpha = 0.10f)
+                                isToday -> BlueLight
+                                else -> BlueMid.copy(alpha = 0.85f)
                             },
                         ),
                 )
                 Spacer(Modifier.height(5.dp))
                 Text(
                     labels[i],
-                    color = if (isToday) BlueLight else TextSecondary,
+                    color = if (isToday) BlueLight else TextSecondary.copy(alpha = 0.8f),
                     fontSize = 10.sp,
                     fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,
@@ -264,37 +253,17 @@ private fun WeekChart(values: List<Long>, labels: List<String>) {
 }
 
 @Composable
-private fun GameRow(
-    rank: Int,
+private fun SimpleGameRow(
     name: String,
     pkg: String,
     duration: String,
-    detail: String,
     fraction: Float,
 ) {
-    val isTop = rank == 1
-    val shape = RoundedCornerShape(16.dp)
     Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(if (isTop) BlueMid.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.045f))
-            .border(
-                1.dp,
-                if (isTop) BlueLight.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.08f),
-                shape,
-            )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            "#$rank",
-            color = if (isTop) BlueLight else TextSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Black,
-            modifier = Modifier.width(24.dp),
-        )
-        AppIcon(pkg, 40.dp)
+        AppIcon(pkg, 36.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -302,19 +271,19 @@ private fun GameRow(
                     name,
                     color = Color.White,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(10.dp))
                 Text(duration, color = BlueLight, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(6.dp))
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(5.dp)
+                    .height(4.dp)
                     .clip(RoundedCornerShape(50))
                     .background(Color.White.copy(alpha = 0.08f)),
             ) {
@@ -326,8 +295,6 @@ private fun GameRow(
                         .background(Brush.horizontalGradient(listOf(BlueMid, BlueLight))),
                 )
             }
-            Spacer(Modifier.height(4.dp))
-            Text(detail, color = TextSecondary, fontSize = 10.5.sp)
         }
     }
 }

@@ -16,6 +16,7 @@ class Strings(val lang: Lang) {
     val cancel get() = t("Batal", "Cancel")
     val close get() = t("Tutup", "Close")
     val clear get() = t("Hapus", "Clear")
+    val reset get() = t("Reset", "Reset")
     val start get() = t("MULAI", "PLAY")
     val settings get() = t("Pengaturan", "Settings")
     val stats get() = t("Statistik", "Statistics")
@@ -31,7 +32,6 @@ class Strings(val lang: Lang) {
     )
     val hide get() = t("Sembunyikan", "Hide")
     val controllerHint get() = t("◀▶ Pilih  ·  A Mulai  ·  Start Atur", "◀▶ Select  ·  A Play  ·  Start Settings")
-    val neverPlayed get() = t("Baru", "New")
 
     // ---- controller ----
     val controllerTitle get() = t("Controller terhubung", "Controller connected")
@@ -43,40 +43,74 @@ class Strings(val lang: Lang) {
     val openBluetooth get() = t("Putuskan lewat Bluetooth", "Disconnect via Bluetooth")
     val ignoreController get() = t("Abaikan di GVIQ Space", "Ignore in GVIQ Space")
 
-    // ---- statistik ----
-    val statsTitle get() = t("Statistik bermain", "Play statistics")
+    // ---- statistik (ringkas) ----
+    val statsTitle get() = t("Statistik", "Statistics")
     val range7 get() = t("7 hari", "7 days")
-    val rangeAll get() = t("Semua", "All time")
-    val totalTime get() = t("Total waktu", "Total time")
+    val rangeAll get() = t("Semua", "All")
+    val totalTime get() = t("Total", "Total")
     val sessionsLabel get() = t("Sesi", "Sessions")
-    val topGame get() = t("Game teratas", "Top game")
+    val topGame get() = t("Favorit", "Top game")
     val last7Days get() = t("7 hari terakhir", "Last 7 days")
     val noStats get() = t(
-        "Belum ada data bermain.\nMainkan game lewat GVIQ Space.",
-        "No play data yet.\nPlay a game from GVIQ Space.",
+        "Belum ada riwayat bermain.",
+        "No play history yet.",
     )
-    fun sessionsCount(n: Int) = t("$n sesi", if (n == 1) "1 session" else "$n sessions")
     val statsNote get() = t(
-        "Durasi dihitung dari game yang dibuka lewat GVIQ Space. Beri izin Akses penggunaan agar lebih akurat.",
-        "Time is counted for games opened from GVIQ Space. Grant Usage access for better accuracy.",
+        "Aktifkan Akses penggunaan agar durasi lebih akurat.",
+        "Enable Usage access for more accurate play time.",
     )
 
-    // ---- pengaturan ----
+    // ---- tab pengaturan ----
+    val tabGeneral get() = t("Umum", "General")
+    val tabOverlay get() = "Overlay"
+    val tabDisplay get() = t("Tampilan", "Display")
+    val tabAudio get() = t("Audio", "Audio")
+    val tabController get() = "Controller"
+    val tabSystem get() = t("Izin & Sensor", "System")
+
+    // ---- pengaturan: umum ----
     val secLanguage get() = t("Bahasa", "Language")
     val langId get() = "Indonesia"
     val langEn get() = "English"
 
-    val secGames get() = t("Game", "Games")
+    val secGames get() = t("Pustaka game", "Game library")
+    val gameSort get() = t("Urutkan game", "Sort games")
+    val sortLast get() = t("Terakhir main", "Last played")
+    val sortMost get() = t("Terlama", "Most played")
+    val sortName get() = "A–Z"
     val manageGames get() = t("Kelola game", "Manage games")
-    val manageGamesSub get() = t("Tambah atau sembunyikan game", "Add or hide games")
+    val manageGamesSub get() = t("Tambah atau sembunyikan aplikasi", "Add or hide apps")
 
+    val keepScreenOn get() = t("Layar tetap menyala", "Keep screen on")
+    val keepScreenOnSub get() = t(
+        "Cegah layar mati saat berada di GVIQ Space",
+        "Prevent screen timeout while browsing GVIQ Space",
+    )
+
+    val secData get() = t("Data & reset", "Data & reset")
+    val resetStats get() = t("Hapus statistik bermain", "Clear play statistics")
+    val resetStatsSub get() = t("Kosongkan semua riwayat durasi dan sesi", "Remove all recorded time and sessions")
+    val resetStatsTitle get() = t("Hapus semua statistik?", "Clear all statistics?")
+    val resetStatsBody get() = t(
+        "Seluruh data durasi bermain akan dihapus permanen.",
+        "All recorded play time and sessions will be permanently deleted.",
+    )
+    val resetSettings get() = t("Reset pengaturan", "Reset settings")
+    val resetSettingsSub get() = t("Kembalikan opsi ke bawaan (daftar game aman)", "Restore defaults (keeps your game list)")
+    val resetSettingsTitle get() = t("Reset semua pengaturan?", "Reset all settings?")
+    val resetSettingsBody get() = t(
+        "Pengaturan overlay, tampilan, dan audio kembali ke bawaan.",
+        "Overlay, display, and audio settings will return to defaults.",
+    )
+
+    // ---- pengaturan: overlay ----
     val secOverlay get() = t("Overlay saat bermain", "In-game overlay")
     val overlayEnable get() = t("Tampilkan overlay", "Show overlay")
     val overlayEnableSub get() = t(
         "Muncul otomatis saat game dibuka dari GVIQ Space",
         "Appears automatically when a game is opened from GVIQ Space",
     )
-    val overlayPreview get() = t("Pratinjau", "Preview")
+    val overlayPreview get() = t("Pratinjau langsung", "Live preview")
     val overlayItems get() = t("Isi overlay", "Overlay content")
     val itemTemp get() = t("Suhu", "Temp")
     val itemFps get() = "FPS"
@@ -84,45 +118,73 @@ class Strings(val lang: Lang) {
     val itemBattery get() = t("Baterai", "Battery")
     val itemRam get() = "RAM"
     val itemClock get() = t("Jam", "Clock")
-    val overlayPos get() = t("Posisi overlay", "Overlay position")
+    val overlayPos get() = t("Posisi default", "Default position")
     val posTop get() = t("Atas", "Top")
     val posBottom get() = t("Bawah", "Bottom")
-    val overlayCollapsedStart get() = t("Mulai dalam keadaan disembunyikan", "Start collapsed")
+    val overlayCollapsedStart get() = t("Mulai diciutkan", "Start collapsed")
+    val overlayOpacity get() = t("Transparansi latar", "Background opacity")
+    val overlayScale get() = t("Ukuran overlay", "Overlay size")
+    val scaleCompact get() = t("Ringkas", "Compact")
+    val scaleNormal get() = "Normal"
+    val scaleLarge get() = t("Besar", "Large")
+    val overlayRefresh get() = t("Interval pembaruan", "Refresh interval")
+    val tempWarn get() = t("Peringatan suhu panas", "High temp warning")
+    val warnOff get() = t("Mati", "Off")
     val overlayNeedPerm get() = t(
         "Butuh izin: tampil di atas aplikasi lain dan akses penggunaan.",
         "Needs permissions: display over other apps and usage access.",
     )
 
+    // ---- pengaturan: tampilan ----
     val secDisplay get() = t("Tampilan", "Display")
     val waveMode get() = t("Gelombang latar", "Background waves")
     val waveOff get() = t("Mati", "Off")
     val waveCalm get() = t("Pelan", "Calm")
     val waveNormal get() = "Normal"
     val tilt get() = t("Kartu 3D miring", "3D tilted cards")
+    val tiltSub get() = t("Efek perspektif miring saat menggeser carousel", "Perspective tilt effect while scrolling carousel")
     val headerStats get() = t("Statistik di header", "Live stats in header")
+    val headerStatsSub get() = t("Tampilkan GPU, suhu, RAM, dan Hz di atas beranda", "Show GPU, temp, RAM, and Hz on home header")
 
+    // ---- pengaturan: audio ----
     val secSound get() = t("Suara dan getar", "Sound and haptics")
     val soundFx get() = t("Efek suara", "Sound effects")
-    val haptic get() = t("Getar", "Haptic feedback")
+    val soundFxSub get() = t("Audio stereo saat loading, klik, geser, dan mulai game", "Stereo audio on load, click, swipe, and game launch")
+    val soundVolume get() = t("Volume efek suara", "SFX volume")
+    val testSfx get() = t("Uji efek suara", "Preview sound effects")
+    val sfxEnterLabel get() = t("Loading", "Load")
+    val sfxClickLabel get() = t("Klik", "Click")
+    val sfxSwipeLabel get() = t("Geser", "Swipe")
+    val sfxLaunchLabel get() = t("Masuk game", "Launch")
+    val haptic get() = t("Getar halus", "Haptic feedback")
+    val hapticSub get() = t("Getaran saat geser kartu dan menekan mulai", "Subtle vibration when swiping and launching games")
 
+    // ---- pengaturan: controller ----
     val secController get() = "Controller"
     val controllerEnable get() = t("Kontrol dengan controller", "Control with controller")
     val controllerEnableSub get() = t(
-        "D-pad atau stik untuk memilih, A untuk mulai, B untuk kembali, Start untuk pengaturan",
-        "D-pad or stick to select, A to play, B to go back, Start for settings",
+        "Gunakan gamepad kabel atau Bluetooth untuk navigasi",
+        "Use a wired or Bluetooth gamepad to navigate",
     )
+    val controllerMapTitle get() = t("Pemetaan tombol", "Button mapping")
+    val mapNav get() = t("Pilih game", "Select game")
+    val mapConfirm get() = t("Mulai game", "Launch game")
+    val mapBack get() = t("Kembali", "Go back")
+    val mapSettings get() = t("Buka pengaturan", "Open settings")
+    val mapStats get() = t("Buka statistik", "Open statistics")
 
+    // ---- pengaturan: izin & sensor ----
     val secPermissions get() = t("Izin", "Permissions")
     val permOverlay get() = t("Tampil di atas aplikasi lain", "Display over other apps")
     val permOverlayDesc get() = t("Untuk overlay performa saat bermain", "For the in-game performance overlay")
     val permUsage get() = t("Akses penggunaan", "Usage access")
     val permUsageDesc get() = t(
-        "Mendeteksi game yang sedang berjalan dan menghitung durasi dengan akurat",
-        "Detects the running game and tracks play time accurately",
+        "Deteksi game aktif dan durasi akurat",
+        "Detect running game and track accurate duration",
     )
     val permNotif get() = t("Notifikasi", "Notifications")
     val permNotifDesc get() = t("Untuk notifikasi sesi game", "For the game session notification")
-    val granted get() = t("Diberikan", "Granted")
+    val granted get() = t("Aktif", "Granted")
     val notGranted get() = t("Belum", "Not yet")
     val grant get() = t("Beri izin", "Grant")
 
@@ -134,10 +196,10 @@ class Strings(val lang: Lang) {
     val diagCpu get() = t("Beban CPU", "CPU load")
     val diagUnavailable get() = t("Dibatasi sistem", "Restricted by OS")
     val fpsInfo get() = t(
-        "FPS membaca frame asli dari SurfaceFlinger (dengan fallback gfxinfo). Diperlukan izin DUMP sekali lewat ADB. Tanpa izin ini, FPS tampil \"—\".",
-        "FPS reads real frames from SurfaceFlinger (with gfxinfo fallback). Requires the DUMP permission granted once via ADB. Without it, FPS shows \"—\".",
+        "FPS membaca frame asli dari SurfaceFlinger (dengan fallback gfxinfo). Diperlukan izin DUMP sekali lewat ADB.",
+        "FPS reads real frames from SurfaceFlinger (with gfxinfo fallback). Requires DUMP granted once via ADB.",
     )
-    val copyCommand get() = t("Salin perintah", "Copy command")
+    val copyCommand get() = t("Salin ADB", "Copy ADB")
     val copied get() = t("Tersalin", "Copied")
 
     val secAbout get() = t("Tentang", "About")
@@ -163,7 +225,6 @@ class Strings(val lang: Lang) {
     val setupLater get() = t("Nanti", "Later")
 
     // ---- overlay dan notifikasi ----
-    val overlayTemp get() = t("SUHU", "TEMP")
     val overlayHide get() = t("Sembunyikan overlay", "Hide overlay")
     val notifChannel get() = t("Sesi game", "Game session")
     fun notifText(game: String) = t("Memantau: $game", "Monitoring: $game")
@@ -190,19 +251,6 @@ class Strings(val lang: Lang) {
             h > 0 -> t("${h}j ${m}m", "${h}h ${m}m")
             totalMin > 0 -> "${m}m"
             else -> "<1m"
-        }
-    }
-
-    fun ago(ts: Long, now: Long = System.currentTimeMillis()): String {
-        val mins = (now - ts) / 60_000
-        val hours = mins / 60
-        val days = hours / 24
-        return when {
-            mins < 1 -> t("baru saja", "just now")
-            mins < 60 -> t("$mins mnt lalu", "$mins min ago")
-            hours < 24 -> t("$hours jam lalu", "$hours h ago")
-            days == 1L -> t("kemarin", "yesterday")
-            else -> t("$days hari lalu", "$days days ago")
         }
     }
 }

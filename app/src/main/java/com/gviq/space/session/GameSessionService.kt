@@ -17,6 +17,7 @@ import androidx.core.app.ServiceCompat
 import com.gviq.space.MainActivity
 import com.gviq.space.R
 import com.gviq.space.data.OverlayItem
+import com.gviq.space.data.OverlayScale
 import com.gviq.space.data.PlayStats
 import com.gviq.space.data.Prefs
 import com.gviq.space.data.SystemMonitor
@@ -43,7 +44,7 @@ import kotlinx.coroutines.withContext
  * Berjalan hanya saat game dibuka dari GVIQ Space. Tugasnya:
  *  1. mendeteksi game yang sedang di layar (lewat Akses penggunaan),
  *  2. menghitung durasi bermain yang akurat,
- *  3. menampilkan overlay performa (FPS, GPU, suhu, baterai, RAM, jam) hanya saat game di layar,
+ *  3. menampilkan overlay performa hanya saat game di layar,
  *  4. berhenti sendiri begitu game ditutup lalu menyimpan statistik.
  */
 class GameSessionService : Service() {
@@ -79,7 +80,7 @@ class GameSessionService : Service() {
         }
 
         val pkg = intent?.getStringExtra(EXTRA_PKG)
-        enterForeground(pkg)   // wajib segera setelah startForegroundService()
+        enterForeground(pkg)
         if (action != ACTION_START || pkg == null) {
             stopSelf()
             return START_NOT_STICKY
@@ -101,8 +102,6 @@ class GameSessionService : Service() {
         AppState.serviceRunning = false
         super.onDestroy()
     }
-
-    // ---- sesi ----
 
     private fun beginSession(pkg: String) {
         if (gamePkg != null) finishSession(cancelLoop = true)
@@ -126,6 +125,12 @@ class GameSessionService : Service() {
         gamePkg = null
     }
 
+    private data class OverlayStyleKey(
+        val items: Set<OverlayItem>,
+        val opacity: Int,
+        val scale: OverlayScale,
+    )
+
     private suspend fun monitorLoop(pkg: String) {
         val usm = getSystemService(UsageStatsManager::class.java)
 
@@ -136,12 +141,13 @@ class GameSessionService : Service() {
         var lastTick = SystemClock.elapsedRealtime()
         var lastFlush = lastTick
         var overlayShown = false
-        var lastItems: Set<OverlayItem> = emptySet()
+        var lastStyle: OverlayStyleKey? = null
 
         while (currentCoroutineContext().isActive) {
             val cycleStart = SystemClock.elapsedRealtime()
             val settings = prefs.settings.value
             val wantOverlay = settings.overlayEnabled && Permissions.canDrawOverlays(this)
+            val pollMs = settings.overlayRefreshSec.coerceIn(1, 3) * 1_000L
 
             val nowW = System.currentTimeMillis()
             val fgResult = foreground(usm, from, nowW, current)
@@ -161,27 +167,36 @@ class GameSessionService : Service() {
                 if (dt > 0L) playedMs += dt
             } else {
                 misses++
-                if (misses >= (if (seen) END_MISSES else START_MISSES)) break
+                val endMissLimit = if (pollMs >= 2_000L) 2 else END_MISSES
+                val startMissLimit = if (pollMs >= 2_000L) 8 else START_MISSES
+                if (misses >= (if (seen) endMissLimit else startMissLimit)) break
             }
 
             val showNow = wantOverlay && seen && current == pkg
-            val itemsChanged = settings.overlayItems != lastItems
-            if (showNow != overlayShown || (showNow && itemsChanged)) {
+            val styleKey = OverlayStyleKey(
+                settings.overlayItems,
+                settings.overlayOpacity,
+                settings.overlayScale,
+            )
+            val styleChanged = lastStyle != null && styleKey != lastStyle
+            if (showNow != overlayShown || (showNow && styleChanged)) {
                 overlayShown = showNow
-                lastItems = settings.overlayItems
+                lastStyle = styleKey
                 withContext(Dispatchers.Main) {
                     if (showNow) {
                         val o = overlay ?: OverlayController(this@GameSessionService, prefs)
                         overlay = o
-                        if (itemsChanged) o.rebuild() else o.show()
+                        if (styleChanged) o.rebuild() else o.show()
                     } else {
                         overlay?.hide()
                     }
                 }
+            } else if (showNow) {
+                lastStyle = styleKey
             }
 
             if (showNow) {
-                val data = snapshot(pkg, settings.overlayItems)
+                val data = snapshot(pkg, settings.overlayItems, settings.tempWarningC)
                 withContext(Dispatchers.Main) { overlay?.render(data) }
             }
 
@@ -190,9 +205,8 @@ class GameSessionService : Service() {
                 lastFlush = cycleStart
             }
 
-            // Kompensasi durasi baca sensor / dumpsys agar interval sampling tetap stabil ~1 Hz
             val elapsed = SystemClock.elapsedRealtime() - cycleStart
-            delay((POLL_MS - elapsed).coerceAtLeast(250L))
+            delay((pollMs - elapsed).coerceAtLeast(250L))
         }
 
         withContext(Dispatchers.Main) {
@@ -203,7 +217,6 @@ class GameSessionService : Service() {
 
     private data class FgState(val pkg: String?, val lastTs: Long)
 
-    /** Mengikuti perpindahan aplikasi di layar lewat event penggunaan. */
     private fun foreground(usm: UsageStatsManager, from: Long, to: Long, previous: String?): FgState {
         var cur = previous
         var lastTs = 0L
@@ -220,13 +233,14 @@ class GameSessionService : Service() {
         return FgState(cur, lastTs)
     }
 
-    private fun snapshot(pkg: String, items: Set<OverlayItem>): OverlayData {
+    private fun snapshot(pkg: String, items: Set<OverlayItem>, tempWarningC: Int): OverlayData {
         val sys = monitor.read()
         val fpsValue = if (OverlayItem.FPS in items) fps.read(pkg) else null
 
         return OverlayData(
             tempC = sys.tempC,
             tempSource = sys.tempSource,
+            tempWarningC = tempWarningC,
             gpu = sys.gpuPercent,
             gpuClockMhz = sys.gpuClockMhz,
             fps = fpsValue,
@@ -237,8 +251,6 @@ class GameSessionService : Service() {
             clock = clockFormat.format(Date()),
         )
     }
-
-    // ---- notifikasi (wajib untuk foreground service) ----
 
     private fun enterForeground(pkg: String?) {
         val s = Strings(prefs.settings.value.language)
@@ -291,9 +303,8 @@ class GameSessionService : Service() {
 
         private const val CHANNEL_ID = "gviq_session"
         private const val NOTIF_ID = 1001
-        private const val POLL_MS = 1_000L
-        private const val START_MISSES = 15   // maksimal ±15 detik menunggu game muncul
-        private const val END_MISSES = 3      // game di luar layar ±3 detik = sesi selesai
+        private const val START_MISSES = 15
+        private const val END_MISSES = 3
 
         fun startIntent(context: Context, pkg: String): Intent =
             Intent(context, GameSessionService::class.java)

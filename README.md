@@ -37,7 +37,7 @@ Peluncur game (game launcher) ringan untuk Android, tampilan landscape **full-sc
 Kotlin, Jetpack Compose (Material 3), AndroidX Palette, SoundPool, UsageStatsManager, foreground service + overlay (WindowManager), InputManager, ShortcutManager, GitHub Actions.
 
 ## Build
-Push ke `main`, lalu ambil APK di tab **Actions → Artifacts**. Untuk rilis: `git tag v2.1.0 && git push origin v2.1.0`.
+Push ke `main`, lalu ambil APK di tab **Actions → Artifacts**. Untuk rilis: `git tag v2.2.0 && git push origin v2.2.0`.
 
 ## Lisensi
 MIT

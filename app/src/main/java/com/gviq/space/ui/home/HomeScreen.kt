@@ -1,5 +1,8 @@
 package com.gviq.space.ui.home
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +16,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -109,20 +114,20 @@ fun HomeScreen(
     val latestGames by rememberUpdatedState(games)
     val latestOnPageChanged by rememberUpdatedState(onPageChanged)
 
-    var launching by remember { mutableStateOf(false) }
+    var launchingPkg by remember { mutableStateOf<String?>(null) }
     var hideTarget by remember { mutableStateOf<GameApp?>(null) }
     var showController by remember { mutableStateOf(false) }
 
     val startGame: (String) -> Unit = { pkg ->
-        if (!launching) {
-            launching = true
+        if (launchingPkg == null) {
+            launchingPkg = pkg
             scope.launch {
                 if (latestSettings.hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 sfx.play(Sfx.LAUNCH)
-                delay(140)
+                delay(240)
                 GameLauncher.start(context, pkg)
-                delay(680)
-                launching = false
+                delay(650)
+                launchingPkg = null
             }
         }
     }
@@ -169,7 +174,8 @@ fun HomeScreen(
     }
 
     val current = pagerState.currentPage
-    val accent = games.getOrNull(current)?.accent ?: BlueMid
+    val activeGame = games.getOrNull(current)
+    val accent = activeGame?.accent ?: BlueMid
     val controller = controllers.firstOrNull().takeIf { settings.controllerEnabled }
 
     Box(Modifier.fillMaxSize()) {
@@ -178,6 +184,23 @@ fun HomeScreen(
             mode = settings.waveMode,
             scroll = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
         )
+
+        // Hero Backdrop Dinamis Penuh (artwork blur game aktif dengan transparansi halus)
+        Crossfade(
+            targetState = activeGame,
+            animationSpec = tween(500),
+            label = "heroBackdrop",
+            modifier = Modifier.fillMaxSize(),
+        ) { hero ->
+            if (hero != null) {
+                Image(
+                    bitmap = hero.backdrop,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().alpha(0.22f),
+                )
+            }
+        }
 
         Column(
             Modifier
@@ -219,6 +242,7 @@ fun HomeScreen(
                         pagerState = pagerState,
                         sfx = sfx,
                         tilt = settings.tiltEnabled,
+                        launchingPkg = launchingPkg,
                         onLaunch = startGame,
                         onLongPress = { game ->
                             if (settings.hapticEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)

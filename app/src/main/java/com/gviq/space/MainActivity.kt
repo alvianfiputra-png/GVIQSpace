@@ -58,6 +58,7 @@ import com.gviq.space.system.GameLauncher
 import com.gviq.space.system.ShortcutHelper
 import com.gviq.space.ui.home.HomeScreen
 import com.gviq.space.ui.home.HomeViewModel
+import com.gviq.space.ui.onboarding.OnboardingOverlay
 import com.gviq.space.ui.settings.ManageGamesScreen
 import com.gviq.space.ui.settings.SettingsScreen
 import com.gviq.space.ui.splash.SplashScreen
@@ -278,29 +279,10 @@ private fun AppRoot(
         }
 
         if (showSetup) {
-            AlertDialog(
-                onDismissRequest = {
+            OnboardingOverlay(
+                onFinish = {
                     showSetup = false
                     vm.updateSettings { it.copy(setupPromptShown = true) }
-                },
-                shape = RoundedCornerShape(24.dp),
-                containerColor = BlueDark,
-                titleContentColor = Color.White,
-                textContentColor = TextSecondary,
-                title = { Text(strings.setupTitle) },
-                text = { Text(strings.setupBody) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        showSetup = false
-                        vm.updateSettings { it.copy(setupPromptShown = true) }
-                        page = Page.SETTINGS
-                    }) { Text(strings.setupOpen, color = BlueLight) }
-                },
-                dismissButton = {
-                    TextButton(onClick = {
-                        showSetup = false
-                        vm.updateSettings { it.copy(setupPromptShown = true) }
-                    }) { Text(strings.setupLater, color = TextSecondary) }
                 },
             )
         }

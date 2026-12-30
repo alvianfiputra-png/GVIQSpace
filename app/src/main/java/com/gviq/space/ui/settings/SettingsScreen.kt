@@ -2,6 +2,7 @@ package com.gviq.space.ui.settings
 
 import android.Manifest
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
@@ -64,6 +65,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.gviq.space.audio.Sfx
 import com.gviq.space.audio.SoundFx
 import com.gviq.space.data.AppSettings
+import com.gviq.space.data.BackupManager
 import com.gviq.space.data.GameSort
 import com.gviq.space.data.Lang
 import com.gviq.space.data.OverlayItem
@@ -122,6 +124,22 @@ fun SettingsScreen(
     val notifOk = remember(tick) { Permissions.hasNotifications(context) }
     val dumpOk = remember(tick) { Permissions.hasDump(context) }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            val ok = BackupManager.exportToUri(context, uri)
+            Toast.makeText(context, if (ok) s.backupOk else s.backupFail, Toast.LENGTH_SHORT).show()
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val ok = BackupManager.importFromUri(context, uri)
+            Toast.makeText(context, if (ok) s.restoreOk else s.backupFail, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     var copied by remember { mutableStateOf(false) }
     var confirmClearStats by remember { mutableStateOf(false) }
@@ -243,6 +261,16 @@ fun SettingsScreen(
 
                                 SectionLabel(s.secData)
                                 GlassCard {
+                                    ActionRow(s.exportBackup, s.exportBackupSub, accent = BlueLight) {
+                                        sfx.play(Sfx.CLICK)
+                                        exportLauncher.launch("gviq-space-backup.json")
+                                    }
+                                    CardDivider()
+                                    ActionRow(s.importBackup, s.importBackupSub, accent = Good) {
+                                        sfx.play(Sfx.CLICK)
+                                        importLauncher.launch(arrayOf("application/json", "*/*"))
+                                    }
+                                    CardDivider()
                                     ActionRow(s.resetStats, s.resetStatsSub, accent = Warning) {
                                         sfx.play(Sfx.CLICK)
                                         confirmClearStats = true

@@ -5,13 +5,16 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toBitmap
 import androidx.palette.graphics.Palette
-import kotlinx.coroutines.Dispatchers
+import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
@@ -43,8 +46,8 @@ object KnownGames {
 data class AppItem(
     val packageName: String,
     val label: String,
-    val autoGame: Boolean,   // terdeteksi sebagai game oleh sistem / daftar KnownGames
-    val stamp: Long,         // waktu update terakhir, dipakai untuk cache
+    val autoGame: Boolean,
+    val stamp: Long,
 )
 
 /** Aturan tampil: disembunyikan > ditambahkan manual > deteksi otomatis. */
@@ -59,6 +62,9 @@ class GameRepository(private val context: Context) {
     private class Cached(val stamp: Long, val game: GameApp)
 
     private val cache = ConcurrentHashMap<String, Cached>()
+    private val diskCacheDir: File by lazy {
+        File(context.cacheDir, "backdrop_v3").apply { mkdirs() }
+    }
 
     /** Memindai semua aplikasi yang punya ikon peluncur. Cepat, tanpa memuat bitmap. */
     suspend fun scanApps(): List<AppItem> = withContext(Dispatchers.Default) {
@@ -92,7 +98,7 @@ class GameRepository(private val context: Context) {
             0L
         }
 
-    /** Membuat kartu game (ikon, warna, latar blur). Hasilnya di-cache sampai aplikasinya diperbarui. */
+    /** Membuat kartu game (ikon, warna, latar blur). Di-cache di RAM & disk sampai app diperbarui. */
     @Suppress("DEPRECATION")
     suspend fun toGames(items: List<AppItem>): List<GameApp> = withContext(Dispatchers.Default) {
         val pm = context.packageManager
@@ -100,7 +106,7 @@ class GameRepository(private val context: Context) {
             val hit = cache[item.packageName]
             if (hit != null && hit.stamp == item.stamp) return@mapNotNull hit.game
             try {
-                val game = toGameApp(pm, pm.getApplicationInfo(item.packageName, 0))
+                val game = toGameApp(pm, pm.getApplicationInfo(item.packageName, 0), item.stamp)
                 cache[item.packageName] = Cached(item.stamp, game)
                 game
             } catch (e: Exception) {
@@ -109,27 +115,45 @@ class GameRepository(private val context: Context) {
         }
     }
 
-    private fun toGameApp(pm: PackageManager, info: ApplicationInfo): GameApp {
+    private fun toGameApp(pm: PackageManager, info: ApplicationInfo, stamp: Long): GameApp {
         val drawable = info.loadIcon(pm)
         val icon = drawable.toBitmap(ICON_PX, ICON_PX)
-        val large = drawable.toBitmap(BACKDROP_SRC, BACKDROP_SRC)
+        val backdropBmp = loadOrCreateBackdrop(info.packageName, stamp) {
+            makeBackdrop(drawable.toBitmap(BACKDROP_SRC, BACKDROP_SRC))
+        }
         return GameApp(
             packageName = info.packageName,
             label = info.loadLabel(pm).toString(),
-            genre = KnownGames.genres[info.packageName] ?: "Lainnya",
+            genre = KnownGames.genres[info.packageName] ?: "Game",
             accent = extractAccent(icon),
             icon = icon.asImageBitmap(),
-            backdrop = makeBackdrop(large).asImageBitmap(),
+            backdrop = backdropBmp.asImageBitmap(),
         )
     }
 
-    /**
-     * Latar kartu: potong bagian tengah logo (zoom), lalu blur lembut (Gaussian-like,
-     * 3x box blur) pada resolusi cukup tinggi, jadi tidak pecah/kotak-kotak.
-     */
+    private fun loadOrCreateBackdrop(pkg: String, stamp: Long, create: () -> Bitmap): Bitmap {
+        val safeName = pkg.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val file = File(diskCacheDir, "${safeName}_${stamp}.jpg")
+        if (file.exists()) {
+            val decoded = runCatching { BitmapFactory.decodeFile(file.path) }.getOrNull()
+            if (decoded != null) return decoded
+        }
+        val bmp = create()
+        // Simpan di disk agar pembukaan aplikasi berikutnya instan tanpa blur ulang di CPU
+        runCatching {
+            // Hapus cache lama milik paket yang sama
+            diskCacheDir.listFiles { f -> f.name.startsWith("${safeName}_") && f.name != file.name }
+                ?.forEach { it.delete() }
+            FileOutputStream(file).use { out ->
+                bmp.compress(Bitmap.CompressFormat.JPEG, 86, out)
+            }
+        }
+        return bmp
+    }
+
     private fun makeBackdrop(src: Bitmap): Bitmap {
         val margin = (src.width * ZOOM_MARGIN).toInt()
-        val side = src.width - margin * 2
+        val side = (src.width - margin * 2).coerceAtLeast(1)
         val zoomed = Bitmap.createBitmap(src, margin, margin, side, side)
         val work = Bitmap.createScaledBitmap(zoomed, BACKDROP_PX, BACKDROP_PX, true)
         return boxBlur(work, BLUR_RADIUS)
@@ -182,7 +206,6 @@ class GameRepository(private val context: Context) {
         }
     }
 
-    /** Ambil warna dominan, lalu rapikan agar tidak terlalu pucat/terang/gelap. */
     private fun extractAccent(bitmap: Bitmap): Color {
         val palette = Palette.from(bitmap).maximumColorCount(10).generate()
         val rgb = palette.vibrantSwatch?.rgb
@@ -191,19 +214,19 @@ class GameRepository(private val context: Context) {
 
         val hsl = FloatArray(3)
         ColorUtils.colorToHSL(rgb, hsl)
-        if (hsl[1] < 0.08f) return FALLBACK // ikon abu-abu/putih/hitam
+        if (hsl[1] < 0.08f) return FALLBACK
 
-        hsl[1] = hsl[1].coerceAtLeast(0.40f)
+        hsl[1] = hsl[1].coerceAtLeast(0.42f)
         hsl[2] = hsl[2].coerceIn(0.30f, 0.50f)
         return Color(ColorUtils.HSLToColor(hsl))
     }
 
     private companion object {
         const val ICON_PX = 160
-        const val BACKDROP_SRC = 256   // sumber logo untuk latar (resolusi tinggi)
-        const val BACKDROP_PX = 128    // ukuran latar setelah di-zoom
-        const val ZOOM_MARGIN = 0.20f  // makin besar = makin zoom
-        const val BLUR_RADIUS = 6      // makin besar = makin blur
+        const val BACKDROP_SRC = 256
+        const val BACKDROP_PX = 128
+        const val ZOOM_MARGIN = 0.20f
+        const val BLUR_RADIUS = 6
         val FALLBACK = Color(0xFF1565C0)
     }
 }

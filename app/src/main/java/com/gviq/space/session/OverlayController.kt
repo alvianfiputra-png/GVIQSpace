@@ -3,6 +3,7 @@ package com.gviq.space.session
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -24,6 +25,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.gviq.space.MainActivity
 import com.gviq.space.R
 import com.gviq.space.data.OverlayItem
 import com.gviq.space.data.OverlayScale
@@ -44,14 +46,19 @@ data class OverlayData(
     val battery: Int?,
     val charging: Boolean,
     val ramFreeGb: Float?,
+    val sessionMs: Long,
     val clock: String,
 )
 
 /**
  * Overlay performa bergaya GVIQ Space (View biasa, sangat ringan & akurat).
- * Mendukung kustomisasi transparansi, ukuran (Ringkas/Normal/Besar), dan ambang suhu panas.
+ * - Mode penuh: pill metrik (SUHU, FPS, GPU, BAT, RAM, JAM) + tombol ciutkan.
+ * - Mode ciut: ikon bolt kecil; ketuk untuk membuka **Mini Panel Cepat** (timer sesi,
+ *   tombol tampilkan pill, dan tombol kembali ke GVIQ Space).
  */
 class OverlayController(private val context: Context, private val prefs: Prefs) {
+
+    private enum class Mode { PILL, MINI, DRAWER }
 
     private val wm = context.getSystemService(WindowManager::class.java)
     private val density = context.resources.displayMetrics.density
@@ -60,12 +67,14 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
     private var root: FrameLayout? = null
     private var pill: LinearLayout? = null
     private var mini: ImageView? = null
+    private var drawer: LinearLayout? = null
+    private var drawerTimer: TextView? = null
     private var pillBg: GradientDrawable? = null
     private val itemViews = LinkedHashMap<OverlayItem, TextView>()
     private lateinit var params: WindowManager.LayoutParams
 
     private var strings = Strings(prefs.settings.value.language)
-    private var collapsed = false
+    private var mode = Mode.PILL
     private var dragging = false
     private var downRawX = 0f
     private var downRawY = 0f
@@ -100,7 +109,7 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
         if (root != null) return
         val settings = prefs.settings.value
         strings = Strings(settings.language)
-        collapsed = settings.overlayCollapsed
+        mode = if (settings.overlayCollapsed) Mode.MINI else Mode.PILL
 
         val container = FrameLayout(context)
         val pillView = buildPill(settings.overlayItems, settings.overlayOpacity, settings.overlayScale)
@@ -116,13 +125,16 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
             }
             layoutParams = FrameLayout.LayoutParams(miniSize, miniSize)
         }
+        val drawerView = buildDrawer(settings.overlayOpacity)
 
         container.addView(pillView)
         container.addView(miniView)
+        container.addView(drawerView)
         pill = pillView
         mini = miniView
+        drawer = drawerView
         root = container
-        applyCollapsed()
+        applyMode()
 
         container.alpha = 0f
         container.setOnTouchListener(touchListener)
@@ -163,13 +175,78 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
         val settings = prefs.settings.value
         strings = Strings(settings.language)
         pill?.let { container.removeView(it) }
+        drawer?.let { container.removeView(it) }
         val newPill = buildPill(settings.overlayItems, settings.overlayOpacity, settings.overlayScale)
+        val newDrawer = buildDrawer(settings.overlayOpacity)
         container.addView(newPill, 0)
+        container.addView(newDrawer)
         pill = newPill
-        applyCollapsed()
+        drawer = newDrawer
+        applyMode()
         lastData?.let { render(it) }
         container.post { place(animated = false, byCenter = false) }
     }
+
+    private fun buildDrawer(opacityPct: Int): LinearLayout {
+        val panel = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12f), dp(6f), dp(8f), dp(6f))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(20f).toFloat()
+                setColor(bgColor(maxOf(opacityPct, 82), false))
+                setStroke(dp(1f), Color.parseColor("#664FC3F7"))
+            }
+        }
+
+        val timer = TextView(context).apply {
+            setTextColor(Color.parseColor("#4FC3F7"))
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTypeface(typeface, Typeface.BOLD)
+            text = "00:00"
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { marginEnd = dp(10f) }
+        }
+        drawerTimer = timer
+        panel.addView(timer)
+
+        panel.addView(drawerActionButton("HUD") {
+            setMode(Mode.PILL, persistCollapsed = true, collapsedVal = false)
+        })
+        panel.addView(drawerActionButton("HOME") {
+            setMode(Mode.MINI, persistCollapsed = false, collapsedVal = true)
+            runCatching {
+                context.startActivity(
+                    Intent(context, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                )
+            }
+        })
+        panel.addView(drawerActionButton("×") {
+            setMode(Mode.MINI, persistCollapsed = true, collapsedVal = true)
+        })
+
+        return panel
+    }
+
+    private fun drawerActionButton(label: String, onClick: () -> Unit): TextView =
+        TextView(context).apply {
+            text = label
+            setTextColor(Color.WHITE)
+            textSize = 10.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12f).toFloat()
+                setColor(Color.parseColor("#24FFFFFF"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { marginEnd = dp(5f) }
+            setOnClickListener { onClick() }
+        }
 
     private fun buildPill(
         items: Set<OverlayItem>,
@@ -235,7 +312,7 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
                 setColor(Color.parseColor("#1FFFFFFF"))
             }
             layoutParams = LinearLayout.LayoutParams(hideSize, hideSize)
-            setOnClickListener { setCollapsed(true) }
+            setOnClickListener { setMode(Mode.MINI, persistCollapsed = true, collapsedVal = true) }
         }
         pillView.addView(hideButton)
         return pillView
@@ -252,6 +329,8 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
         root = null
         pill = null
         mini = null
+        drawer = null
+        drawerTimer = null
         pillBg = null
         itemViews.clear()
     }
@@ -265,6 +344,8 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
     fun render(d: OverlayData) {
         lastData = d
         if (root == null) return
+
+        drawerTimer?.text = formatElapsed(d.sessionMs)
 
         val overheat = d.tempWarningC > 0 && d.tempC != null && d.tempC >= d.tempWarningC
         if (overheat != lastOverheat) {
@@ -310,6 +391,15 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
         itemViews[OverlayItem.CLOCK]?.text = d.clock
     }
 
+    private fun formatElapsed(ms: Long): String {
+        val totalSec = (ms / 1_000L).coerceAtLeast(0L)
+        val h = totalSec / 3_600L
+        val m = (totalSec % 3_600L) / 60L
+        val s = totalSec % 60L
+        return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+        else String.format(Locale.US, "%02d:%02d", m, s)
+    }
+
     private fun tempColor(c: Float?, warningC: Int): Int {
         if (c == null) return Color.WHITE
         val warn = if (warningC > 0) warningC.toFloat() else 45f
@@ -350,16 +440,19 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
         return sb
     }
 
-    private fun setCollapsed(value: Boolean) {
-        collapsed = value
-        prefs.update { it.copy(overlayCollapsed = value) }
-        applyCollapsed()
+    private fun setMode(newMode: Mode, persistCollapsed: Boolean, collapsedVal: Boolean) {
+        mode = newMode
+        if (persistCollapsed) {
+            prefs.update { it.copy(overlayCollapsed = collapsedVal) }
+        }
+        applyMode()
         root?.post { place(animated = false, byCenter = false) }
     }
 
-    private fun applyCollapsed() {
-        pill?.visibility = if (collapsed) View.GONE else View.VISIBLE
-        mini?.visibility = if (collapsed) View.VISIBLE else View.GONE
+    private fun applyMode() {
+        pill?.visibility = if (mode == Mode.PILL) View.VISIBLE else View.GONE
+        mini?.visibility = if (mode == Mode.MINI) View.VISIBLE else View.GONE
+        drawer?.visibility = if (mode == Mode.DRAWER) View.VISIBLE else View.GONE
     }
 
     private fun onTouch(ev: MotionEvent): Boolean {
@@ -387,8 +480,8 @@ class OverlayController(private val context: Context, private val prefs: Prefs) 
                 if (dragging) {
                     dragging = false
                     place(animated = true, byCenter = true)
-                } else if (collapsed && ev.actionMasked == MotionEvent.ACTION_UP) {
-                    setCollapsed(false)
+                } else if (mode == Mode.MINI && ev.actionMasked == MotionEvent.ACTION_UP) {
+                    setMode(Mode.DRAWER, persistCollapsed = false, collapsedVal = true)
                 }
             }
         }

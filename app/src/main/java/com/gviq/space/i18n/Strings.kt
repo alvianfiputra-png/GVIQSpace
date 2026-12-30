@@ -102,6 +102,13 @@ class Strings(val lang: Lang) {
         "Pengaturan overlay, tampilan, dan audio kembali ke bawaan.",
         "Overlay, display, and audio settings will return to defaults.",
     )
+    val exportBackup get() = t("Ekspor backup (JSON)", "Export backup (JSON)")
+    val exportBackupSub get() = t("Simpan pengaturan, daftar game, & statistik", "Save settings, game list & stats")
+    val importBackup get() = t("Impor backup (JSON)", "Import backup (JSON)")
+    val importBackupSub get() = t("Pulihkan data dari file backup sebelumnya", "Restore data from a backup file")
+    val backupOk get() = t("Backup berhasil disimpan", "Backup saved")
+    val restoreOk get() = t("Data berhasil dipulihkan", "Data restored")
+    val backupFail get() = t("Gagal memproses file backup", "Failed to process backup file")
 
     // ---- pengaturan: overlay ----
     val secOverlay get() = t("Overlay saat bermain", "In-game overlay")

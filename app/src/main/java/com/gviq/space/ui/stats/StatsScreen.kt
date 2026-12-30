@@ -53,7 +53,12 @@ import com.gviq.space.ui.theme.TextSecondary
 import java.time.LocalDate
 import java.time.format.TextStyle as DayStyle
 
-private data class SimpleStatRow(val pkg: String, val ms: Long)
+private data class SimpleStatRow(
+    val pkg: String,
+    val ms: Long,
+    val avgFps: Int?,
+    val peakTempC: Float?,
+)
 
 @Composable
 fun StatsScreen(
@@ -86,7 +91,7 @@ fun StatsScreen(
             } else {
                 st.total
             }
-            SimpleStatRow(pkg, ms)
+            SimpleStatRow(pkg, ms, st.avgFps, st.peakTempC)
         }.filter { it.ms > 0L }.sortedByDescending { it.ms }
     }
     val totalMs = rows.fold(0L) { acc, r -> acc + r.ms }
@@ -193,6 +198,8 @@ fun StatsScreen(
                                         name = labels[row.pkg] ?: row.pkg,
                                         pkg = row.pkg,
                                         duration = s.duration(row.ms),
+                                        avgFps = row.avgFps,
+                                        peakTempC = row.peakTempC,
                                         fraction = row.ms.toFloat() / maxMs,
                                     )
                                 }
@@ -257,6 +264,8 @@ private fun SimpleGameRow(
     name: String,
     pkg: String,
     duration: String,
+    avgFps: Int?,
+    peakTempC: Float?,
     fraction: Float,
 ) {
     Row(
@@ -276,6 +285,24 @@ private fun SimpleGameRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                if (avgFps != null) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "${avgFps}fps",
+                        color = Color(0xFF69F0AE),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                if (peakTempC != null) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "${peakTempC.toInt()}°",
+                        color = Color(0xFFFFB74D),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
                 Spacer(Modifier.width(10.dp))
                 Text(duration, color = BlueLight, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
             }

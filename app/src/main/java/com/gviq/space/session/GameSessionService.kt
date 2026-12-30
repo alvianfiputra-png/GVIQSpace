@@ -4,16 +4,20 @@ import android.app.PendingIntent
 import android.app.Service
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import com.gviq.space.MainActivity
 import com.gviq.space.R
 import com.gviq.space.data.OverlayItem
@@ -43,9 +47,10 @@ import kotlinx.coroutines.withContext
 /**
  * Berjalan hanya saat game dibuka dari GVIQ Space. Tugasnya:
  *  1. mendeteksi game yang sedang di layar (lewat Akses penggunaan),
- *  2. menghitung durasi bermain yang akurat,
- *  3. menampilkan overlay performa hanya saat game di layar,
- *  4. berhenti sendiri begitu game ditutup lalu menyimpan statistik.
+ *  2. otomatis pause timer & polling saat layar mati (ACTION_SCREEN_OFF),
+ *  3. mencatat durasi bermain, rata-rata FPS, dan suhu puncak sesi,
+ *  4. menampilkan overlay performa + mini panel cepat hanya saat game di layar,
+ *  5. berhenti sendiri begitu game ditutup lalu menyimpan statistik.
  */
 class GameSessionService : Service() {
 
@@ -60,6 +65,25 @@ class GameSessionService : Service() {
     private var gamePkg: String? = null
     private var startedAt = 0L
     @Volatile private var playedMs = 0L
+    @Volatile private var screenInteractive = true
+
+    private var fpsSum = 0L
+    private var fpsSamples = 0
+    private var peakTempC: Float? = null
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    screenInteractive = false
+                    overlay?.hide()
+                }
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    screenInteractive = true
+                }
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -68,6 +92,13 @@ class GameSessionService : Service() {
         prefs = Prefs.get(this)
         monitor = SystemMonitor(this)
         fps = FpsMeter(this)
+        screenInteractive = getSystemService(PowerManager::class.java)?.isInteractive != false
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         AppState.serviceRunning = true
     }
 
@@ -98,6 +129,7 @@ class GameSessionService : Service() {
         finishSession(cancelLoop = true)
         overlay?.destroy()
         overlay = null
+        runCatching { unregisterReceiver(screenReceiver) }
         scope.cancel()
         AppState.serviceRunning = false
         super.onDestroy()
@@ -108,6 +140,9 @@ class GameSessionService : Service() {
         gamePkg = pkg
         startedAt = System.currentTimeMillis()
         playedMs = 0L
+        fpsSum = 0L
+        fpsSamples = 0
+        peakTempC = null
         fps.reset()
         ActiveSession.save(this, pkg, startedAt, 0L)
         loop = scope.launch { monitorLoop(pkg) }
@@ -119,7 +154,8 @@ class GameSessionService : Service() {
         loop = null
         overlay?.hide()
         fps.reset()
-        PlayStats.get(this).addSession(pkg, startedAt, playedMs)
+        val avgFps = if (fpsSamples > 0) (fpsSum / fpsSamples).toInt() else null
+        PlayStats.get(this).addSession(pkg, startedAt, playedMs, avgFps, peakTempC)
         ActiveSession.clear(this)
         ShortcutHelper.update(this)
         gamePkg = null
@@ -145,6 +181,19 @@ class GameSessionService : Service() {
 
         while (currentCoroutineContext().isActive) {
             val cycleStart = SystemClock.elapsedRealtime()
+
+            // Jika layar sedang mati/terkunci: pause timer & hentikan polling dumpsys/sensor
+            if (!screenInteractive) {
+                lastTick = cycleStart
+                from = System.currentTimeMillis() - 1_000L
+                if (overlayShown) {
+                    overlayShown = false
+                    withContext(Dispatchers.Main) { overlay?.hide() }
+                }
+                delay(2_000L)
+                continue
+            }
+
             val settings = prefs.settings.value
             val wantOverlay = settings.overlayEnabled && Permissions.canDrawOverlays(this)
             val pollMs = settings.overlayRefreshSec.coerceIn(1, 3) * 1_000L
@@ -237,8 +286,17 @@ class GameSessionService : Service() {
         val sys = monitor.read()
         val fpsValue = if (OverlayItem.FPS in items) fps.read(pkg) else null
 
+        if (fpsValue != null && fpsValue > 0) {
+            fpsSum += fpsValue
+            fpsSamples++
+        }
+        val t = sys.tempC
+        if (t != null && (peakTempC == null || t > peakTempC!!)) {
+            peakTempC = t
+        }
+
         return OverlayData(
-            tempC = sys.tempC,
+            tempC = t,
             tempSource = sys.tempSource,
             tempWarningC = tempWarningC,
             gpu = sys.gpuPercent,
@@ -248,6 +306,7 @@ class GameSessionService : Service() {
             battery = sys.batteryPercent,
             charging = sys.charging,
             ramFreeGb = sys.ramFreeGb,
+            sessionMs = playedMs,
             clock = clockFormat.format(Date()),
         )
     }

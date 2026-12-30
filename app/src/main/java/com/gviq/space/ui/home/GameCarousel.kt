@@ -36,7 +36,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -65,6 +67,7 @@ import com.gviq.space.audio.SoundFx
 import com.gviq.space.data.GameApp
 import com.gviq.space.data.GameStat
 import com.gviq.space.i18n.LocalStrings
+import com.gviq.space.ui.common.rememberPowerSaveMode
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.lerp as lerpColor
@@ -79,21 +82,28 @@ fun GameCarousel(
     pagerState: PagerState,
     sfx: SoundFx,
     tilt: Boolean,
+    launchingPkg: String?,
     onLaunch: (String) -> Unit,
     onLongPress: (GameApp) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    val powerSave = rememberPowerSaveMode()
 
-    val bob = rememberInfiniteTransition(label = "bob").animateFloat(
-        initialValue = -1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            tween(3_200, easing = FastOutSlowInEasing),
-            RepeatMode.Reverse,
-        ),
-        label = "bobY",
-    )
+    // Matikan animasi bob saat mode hemat daya aktif agar lebih irit baterai
+    val bob: State<Float> = if (powerSave || launchingPkg != null) {
+        remember { mutableFloatStateOf(0f) }
+    } else {
+        rememberInfiniteTransition(label = "bob").animateFloat(
+            initialValue = -1f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                tween(3_200, easing = FastOutSlowInEasing),
+                RepeatMode.Reverse,
+            ),
+            label = "bobY",
+        )
+    }
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val cardHeight = (maxHeight * 0.94f).coerceAtLeast(180.dp)
@@ -110,11 +120,16 @@ fun GameCarousel(
         ) { page ->
             val game = games.getOrNull(page) ?: return@HorizontalPager
             val playedMs = playStats[game.packageName]?.total ?: 0L
+            val isLaunching = launchingPkg == game.packageName
+            val otherLaunching = launchingPkg != null && !isLaunching
 
             GameCard(
                 game = game,
                 playedMs = playedMs,
+                peakTempC = playStats[game.packageName]?.peakTempC,
                 tilt = tilt,
+                isLaunching = isLaunching,
+                otherLaunching = otherLaunching,
                 offset = { (page - pagerState.currentPage) - pagerState.currentPageOffsetFraction },
                 bob = { bob.value },
                 modifier = Modifier.fillMaxWidth().height(cardHeight),
@@ -137,7 +152,10 @@ fun GameCarousel(
 private fun GameCard(
     game: GameApp,
     playedMs: Long,
+    peakTempC: Float?,
     tilt: Boolean,
+    isLaunching: Boolean,
+    otherLaunching: Boolean,
     offset: () -> Float,
     bob: () -> Float,
     modifier: Modifier,
@@ -156,18 +174,28 @@ private fun GameCard(
         animationSpec = spring(dampingRatio = 0.58f, stiffness = 500f),
         label = "press",
     )
+    val launchScale = animateFloatAsState(
+        targetValue = if (isLaunching) 1.14f else if (otherLaunching) 0.88f else 1f,
+        animationSpec = tween(260, easing = FastOutSlowInEasing),
+        label = "launchScale",
+    )
+    val launchAlpha = animateFloatAsState(
+        targetValue = if (otherLaunching) 0.18f else 1f,
+        animationSpec = tween(220),
+        label = "launchAlpha",
+    )
 
     Box(
         modifier
             .graphicsLayer {
                 val o = offset().coerceIn(-1.5f, 1.5f)
                 val d = o.absoluteValue.coerceAtMost(1f)
-                val scale = lerp(1f, 0.80f, d) * press.value
+                val scale = lerp(1f, 0.80f, d) * press.value * launchScale.value
                 scaleX = scale
                 scaleY = scale
-                rotationY = if (tilt) o.coerceIn(-1f, 1f) * TILT_DEG else 0f
+                rotationY = if (tilt && !isLaunching) o.coerceIn(-1f, 1f) * TILT_DEG else 0f
                 cameraDistance = 16f * density
-                alpha = lerp(1f, 0.52f, d)
+                alpha = lerp(1f, 0.52f, d) * launchAlpha.value
                 translationY = bob() * (1f - d) * 4.5f * density
                 shadowElevation = lerp(24f, 4f, d) * density
                 this.shape = shape
@@ -175,12 +203,12 @@ private fun GameCard(
             }
             .drawBehind {
                 val d = offset().absoluteValue.coerceAtMost(1f)
-                if (d < 0.7f) {
-                    val glowAlpha = (1f - d / 0.7f) * 0.42f
+                if (d < 0.7f || isLaunching) {
+                    val glowAlpha = if (isLaunching) 0.65f else (1f - d / 0.7f) * 0.42f
                     drawRoundRect(
                         brush = Brush.radialGradient(
                             colors = listOf(game.accent.copy(alpha = glowAlpha), Color.Transparent),
-                            radius = size.maxDimension * 0.68f,
+                            radius = size.maxDimension * (if (isLaunching) 0.82f else 0.68f),
                         ),
                         size = size,
                     )
@@ -195,7 +223,6 @@ private fun GameCard(
                 onClick = onClick,
             ),
     ) {
-        // Latar logo blur dengan efek parallax
         Image(
             bitmap = game.backdrop,
             contentDescription = null,
@@ -209,17 +236,15 @@ private fun GameCard(
                 translationX = -shift * size.width * 0.12f
             },
         )
-        // Vignette bawah untuk kontras tinggi
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
                     0f to Color.Black.copy(alpha = 0.08f),
                     0.45f to Color.Black.copy(alpha = 0.18f),
-                    1f to Color.Black.copy(alpha = 0.84f),
+                    1f to Color.Black.copy(alpha = 0.86f),
                 ),
             ),
         )
-        // Sheen kaca atas
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
@@ -228,14 +253,13 @@ private fun GameCard(
                 ),
             ),
         )
-        // Border kaca reflektif
         Box(
             Modifier.fillMaxSize().border(
-                1.2.dp,
+                if (isLaunching) 1.8.dp else 1.2.dp,
                 Brush.linearGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.58f),
-                        game.accent.copy(alpha = 0.35f),
+                        Color.White.copy(alpha = if (isLaunching) 0.85f else 0.58f),
+                        game.accent.copy(alpha = if (isLaunching) 0.7f else 0.35f),
                         Color.White.copy(alpha = 0.08f),
                     ),
                 ),
@@ -243,25 +267,34 @@ private fun GameCard(
             ),
         )
 
-        // Badge durasi bermain di pojok kanan atas
-        val badgeText = if (playedMs > 0L) s.durationShort(playedMs) else null
-        if (badgeText != null) {
-            Box(
+        // Badge durasi & suhu puncak di pojok kanan atas
+        if (playedMs > 0L) {
+            Row(
                 Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 12.dp, end = 12.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.42f))
+                    .background(Color.Black.copy(alpha = 0.44f))
                     .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
                     .padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Text(
-                    text = badgeText,
-                    color = Color.White.copy(alpha = 0.92f),
+                    text = s.durationShort(playedMs),
+                    color = Color.White.copy(alpha = 0.94f),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.4.sp,
                 )
+                if (peakTempC != null && peakTempC > 0f) {
+                    Text(
+                        text = "· ${peakTempC.toInt()}°",
+                        color = Color(0xFFFFB74D),
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
 
@@ -336,21 +369,24 @@ private fun GameCard(
                 }
             }
 
-            PlayButton(game.accent, s.start)
+            PlayButton(game.accent, s.start, isLaunching)
         }
     }
 }
 
 @Composable
-private fun PlayButton(accent: Color, label: String) {
+private fun PlayButton(accent: Color, label: String, launching: Boolean) {
     val ink = lerpColor(accent, Color.Black, 0.55f)
     val tint = lerpColor(accent, Color.White, 0.84f)
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(50))
-            .background(Brush.horizontalGradient(listOf(Color.White, tint, Color.White)))
-            .border(1.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(50))
+            .background(
+                if (launching) Brush.horizontalGradient(listOf(Color.White, Color(0xFF4FC3F7), Color.White))
+                else Brush.horizontalGradient(listOf(Color.White, tint, Color.White)),
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.92f), RoundedCornerShape(50))
             .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
